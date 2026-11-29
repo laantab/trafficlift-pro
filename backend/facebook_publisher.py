@@ -201,6 +201,14 @@ def change(row, state, video_id=""):
                    (state, video_id, row["source"], row["identifier"]))
 
 
+def video_state(video_id):
+    """Facebook's status for an uploaded video; empty when it cannot be read."""
+    try:
+        return api("GET", video_id, params={"fields": "status"}).get("status") or {}
+    except requests.RequestException:
+        return {}
+
+
 def publish(row):
     media = Path(row["video_path"])
     if not media.is_file():
@@ -216,22 +224,34 @@ def publish(row):
             "Authorization": "OAuth " + grant["access_token"],
             "offset": "0", "file_size": str(size)}, data=stream, timeout=180)
         upload.raise_for_status()
-    change(row, "submitting")
-    for _ in range(60):
-        checked = api("GET", video_id, params={"fields": "status"})
-        video_status = checked.get("status", {}).get("video_status")
-        if video_status == "ready":
+    # Facebook only processes a Reel after the finish call. Before it, the video
+    # stays at "upload_complete", so waiting for "ready" here would never end.
+    for _ in range(24):
+        phase = video_state(video_id).get("uploading_phase", {}).get("status")
+        if phase == "error":
+            raise ValueError("Upload failed")
+        if phase in ("complete", None):
             break
-        if video_status == "error":
-            raise ValueError("Video failed")
         time.sleep(5)
-    else:
-        raise TimeoutError()
+    change(row, "submitting")
     finished = api("POST", grant["id"] + "/video_reels", params={
         "upload_phase": "finish", "video_id": video_id, "video_state": "PUBLISHED",
         "description": row["description"][:2000]})
     if not finished.get("success"):
         raise ValueError("Publish not confirmed")
+    # Facebook has accepted the Reel. Watch a few minutes for a processing error
+    # (for example a video it rejects); slow processing on its side is not a failure.
+    for _ in range(36):
+        state = video_state(video_id)
+        phases = [state.get(name, {}) for name in ("processing_phase", "publishing_phase")]
+        if state.get("video_status") == "error" or any(p.get("status") == "error" for p in phases):
+            log.warning("Facebook rejected the Reel: %s", str(state)[:600])
+            raise ValueError("Video failed")
+        if state.get("video_status") == "ready" or phases[1].get("status") == "complete":
+            break
+        time.sleep(5)
+    else:
+        log.info("Facebook accepted Reel %s and is still processing it.", video_id)
     change(row, "published", video_id)
 
 
