@@ -16,7 +16,11 @@ def test_queue_publish_and_track_once(tmp_path, monkeypatch):
         if path == "999/video_reels" and kwargs["params"]["upload_phase"] == "start":
             return {"video_id": "8", "upload_url": "https://rupload.facebook.com/video-upload/v21.0/8"}
         if path == "8":
-            return {"status": {"video_status": "ready"}}
+            # As Facebook behaves: nothing is "ready" until after the finish call.
+            if not created:
+                return {"status": {"video_status": "upload_complete", "uploading_phase": {"status": "complete"},
+                                   "processing_phase": {"status": "not_started"}}}
+            return {"status": {"video_status": "ready", "publishing_phase": {"status": "complete"}}}
         assert path == "999/video_reels" and kwargs["params"]["upload_phase"] == "finish"
         created.append(kwargs["params"])
         return {"success": True}
@@ -37,6 +41,38 @@ def test_queue_publish_and_track_once(tmp_path, monkeypatch):
     # A published Reel is never queued twice.
     fb.queue("campaign", "job-1", "Comic Book Creator", "A memory for Christmas.", video)
     assert fb.status_for("campaign", "job-1") == "published and tracked"
+
+
+def test_rejected_reel_is_flagged_and_slow_processing_is_not(tmp_path, monkeypatch):
+    monkeypatch.setenv("TRAFFICLIFT_VIDEO_DIR", str(tmp_path))
+    monkeypatch.setenv("TRAFFICLIFT_PUBLISHING_KEY", Fernet.generate_key().decode())
+    monkeypatch.setattr(fb.time, "sleep", lambda seconds: None)
+    video = tmp_path / "video.mp4"
+    video.write_bytes(b"approved video")
+    fb.store.put("facebook", "owner", {"id": "999", "name": "Keep It Real Now", "access_token": "page-token"})
+    after_finish = {}
+
+    def fake_api(method, path, **kwargs):
+        if path == "999/video_reels":
+            return {"video_id": "8", "upload_url": "https://rupload.facebook.com/video-upload/v21.0/8", "success": True}
+        return {"status": after_finish if kwargs["params"] else {}}
+    monkeypatch.setattr(fb, "api", fake_api)
+
+    class Success:
+        def raise_for_status(self):
+            pass
+    monkeypatch.setattr(fb.requests, "post", lambda *a, **k: Success())
+
+    after_finish.update({"video_status": "processing", "processing_phase": {"status": "in_progress"}})
+    fb.queue("campaign", "slow", "Comic Book Creator", "Caption.", video)
+    fb.tick()
+    assert fb.status_for("campaign", "slow") == "published and tracked"
+
+    after_finish.clear()
+    after_finish.update({"video_status": "processing", "processing_phase": {"status": "error"}})
+    fb.queue("campaign", "bad", "Comic Book Creator", "Caption.", video)
+    fb.tick()
+    assert fb.status_for("campaign", "bad") == "check feed"
 
 
 def test_owner_connects_and_selects_page(tmp_path, monkeypatch):
