@@ -30,7 +30,13 @@
 <label><input type="checkbox" id="autoFacebook"> Post to your Facebook Page as a Reel</label>
 <label>Daily posting time on this device<input type="time" id="autoTime" value="09:00"></label>
 <label><input type="checkbox" id="autoOn"> Autopilot is on for this product</label>
-<button type="button" id="autoSave">Save Autopilot</button><p id="autoStatus" role="status"></p><ul id="autoList"></ul></details><button id="forget" type="button">Sign out and forget this device</button></section>
+<button type="button" id="autoSave">Save Autopilot</button><p id="autoStatus" role="status"></p><ul id="autoList"></ul></details>
+<details id="trials"><summary>Newspaper free-trial links</summary>
+<p>Each link gives one person one clean copy of What Happened on the Day I Was Born. After it is used, the link stops working, even if it is passed on.</p>
+<label>How many links<input type="number" id="trialCount" min="1" max="50" value="10"></label>
+<label>Note for yourself (optional)<input id="trialLabel" maxlength="60" placeholder="Church friends"></label>
+<button type="button" id="trialMake">Make links</button> <button type="button" id="trialCopy">Copy unused links</button>
+<p id="trialStatus" role="status"></p><ol id="trialList"></ol></details><button id="forget" type="button">Sign out and forget this device</button></section>
 <p id="message" role="status"></p><section id="review" hidden><h2>Review your campaign</h2><video controls playsinline id="player"></video><details id="shorts" hidden><summary>YouTube Shorts posting details</summary><p><strong id="shortTitle"></strong></p><p id="shortCover"></p><p id="shortHook"></p><p id="shortDescription" style="white-space:pre-line"></p></details><p><button id="approve">Approve and get posting kit</button> <a id="kit" class="download" hidden>Download posting kit</a></p><details id="ytPanel"><summary>Post to YouTube Shorts</summary>
 <p>Posts this exact video with the title and description shown above to your connected YouTube channel.</p>
 <label>Who can see it<select id="ytVisibility"><option value="public">Public</option><option value="unlisted">Unlisted</option><option value="private">Private</option></select></label>
@@ -146,6 +152,23 @@ async function loadAuto(){
  }catch(e){el('autoStatus').textContent=e.message}
 }
 el('auto').ontoggle=()=>{if(el('auto').open)loadAuto()};
+let trialRows=[];
+function showTrials(rows){
+ trialRows=rows;
+ el('trialList').replaceChildren(...rows.map(row=>{const li=document.createElement('li');const a=document.createElement('a');a.href=row.link;a.textContent=row.link;a.target='_blank';a.rel='noopener';li.append(a,' · '+(row.used?'Used '+new Date(row.used*1000).toLocaleDateString():'Not used yet')+(row.label?' · '+row.label:''));return li}));
+ el('trialStatus').textContent=rows.length?rows.filter(r=>!r.used).length+' unused of '+rows.length+'.':'No links yet.';
+}
+el('trials').ontoggle=async()=>{if(!el('trials').open)return;try{showTrials(await api('/api/v1/newspaper-trials'))}catch(e){el('trialStatus').textContent=e.message}};
+el('trialMake').onclick=async()=>{
+ el('trialMake').disabled=true;
+ try{showTrials(await post('/api/v1/newspaper-trials',{count:Number(el('trialCount').value)||10,label:el('trialLabel').value}))}
+ catch(e){el('trialStatus').textContent=e.message}finally{el('trialMake').disabled=false}
+};
+el('trialCopy').onclick=async()=>{
+ const links=trialRows.filter(r=>!r.used).map(r=>r.link).join('\n');
+ try{await navigator.clipboard.writeText(links);el('trialStatus').textContent='Copied '+trialRows.filter(r=>!r.used).length+' unused links.'}
+ catch(e){el('trialStatus').textContent='Could not copy. Select the links above and copy them.'}
+};
 el('autoProduct').onchange=fillAuto;
 el('autoSave').onclick=async()=>{
  el('autoSave').disabled=true;

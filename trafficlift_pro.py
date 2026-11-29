@@ -858,6 +858,9 @@ from backend.growth_facebook import router as growth_facebook_router
 app.include_router(growth_facebook_router)
 from backend.facebook_publisher import router as facebook_publisher_router
 app.include_router(facebook_publisher_router)
+# One-use free-trial links for the birthday newspaper (the page itself has no server).
+from backend.newspaper_trials import router as newspaper_trials_router
+app.include_router(newspaper_trials_router)
 
 
 @app.get("/manifest.webmanifest", include_in_schema=False)
