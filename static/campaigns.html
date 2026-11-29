@@ -27,6 +27,7 @@
 <label>YouTube altered or synthetic content<select id="autoSynthetic"><option value="no">No disclosure required</option><option value="yes">Yes, disclose altered or synthetic content</option></select></label>
 <label><input type="checkbox" id="autoPinterest"> Post to Pinterest</label>
 <label>Pinterest board<select id="autoBoard"></select></label>
+<label><input type="checkbox" id="autoFacebook"> Post to your Facebook Page as a Reel</label>
 <label>Daily posting time on this device<input type="time" id="autoTime" value="09:00"></label>
 <label><input type="checkbox" id="autoOn"> Autopilot is on for this product</label>
 <button type="button" id="autoSave">Save Autopilot</button><p id="autoStatus" role="status"></p><ul id="autoList"></ul></details><button id="forget" type="button">Sign out and forget this device</button></section>
@@ -122,14 +123,14 @@ el('ytPost').onclick=async()=>{
 let autoPlans=[];
 function showAuto(rows){
  autoPlans=rows;
- el('autoList').replaceChildren(...rows.map(row=>{const li=document.createElement('li');li.textContent=row.name+' · '+[row.youtube?'YouTube Shorts':'',row.pinterest?'Pinterest: '+row.board_name:''].filter(Boolean).join(' + ')+' · '+row.time+' · '+(row.enabled?'On':'Off')+' · '+row.note;return li}));
+ el('autoList').replaceChildren(...rows.map(row=>{const li=document.createElement('li');li.textContent=row.name+' · '+[row.youtube?'YouTube Shorts':'',row.facebook?'Facebook Reels':'',row.pinterest?'Pinterest: '+row.board_name:''].filter(Boolean).join(' + ')+' · '+row.time+' · '+(row.enabled?'On':'Off')+' · '+row.note;return li}));
  fillAuto();
 }
 function fillAuto(){
  const plan=autoPlans.find(row=>row.product===el('autoProduct').value);
  el('autoOn').checked=!!(plan&&plan.enabled);
  if(plan){el('autoTime').value=plan.time;if([...el('autoBoard').options].some(o=>o.value===plan.board))el('autoBoard').value=plan.board}
- el('autoYoutube').checked=!!(plan&&plan.youtube);el('autoPinterest').checked=!!(plan&&plan.pinterest);
+ el('autoYoutube').checked=!!(plan&&plan.youtube);el('autoPinterest').checked=!!(plan&&plan.pinterest);el('autoFacebook').checked=!!(plan&&plan.facebook);
  el('autoKids').value=plan&&plan.kids?'yes':'no';el('autoSynthetic').value=plan&&plan.synthetic?'yes':'no';
 }
 async function loadAuto(){
@@ -148,7 +149,7 @@ el('auto').ontoggle=()=>{if(el('auto').open)loadAuto()};
 el('autoProduct').onchange=fillAuto;
 el('autoSave').onclick=async()=>{
  el('autoSave').disabled=true;
- try{showAuto(await post('/api/v1/autopilot',{product:el('autoProduct').value,board:el('autoPinterest').checked?el('autoBoard').value:'',time:el('autoTime').value,zone:Intl.DateTimeFormat().resolvedOptions().timeZone,enabled:el('autoOn').checked,pinterest:el('autoPinterest').checked,youtube:el('autoYoutube').checked,kids:el('autoKids').value==='yes',synthetic:el('autoSynthetic').value==='yes'}));el('autoStatus').textContent='Saved.'}
+ try{showAuto(await post('/api/v1/autopilot',{product:el('autoProduct').value,board:el('autoPinterest').checked?el('autoBoard').value:'',time:el('autoTime').value,zone:Intl.DateTimeFormat().resolvedOptions().timeZone,enabled:el('autoOn').checked,pinterest:el('autoPinterest').checked,youtube:el('autoYoutube').checked,facebook:el('autoFacebook').checked,kids:el('autoKids').value==='yes',synthetic:el('autoSynthetic').value==='yes'}));el('autoStatus').textContent='Saved.'}
  catch(e){el('autoStatus').textContent=e.message}finally{el('autoSave').disabled=false}
 };
 el('pinRefresh').onclick=loadPins;
