@@ -135,8 +135,24 @@ def page():
     return FileResponse(Path(__file__).resolve().parents[1]/"static"/"analytics.html",headers={"Cache-Control":"no-store"})
 
 
+def track_youtube_posts():
+    """List every public Short this app posted, so its views can be refreshed here."""
+    try:
+        from backend import publishing_store
+        posted=[job for job in publishing_store.jobs() if job.get("state")=="public"
+                and re.fullmatch(r"[A-Za-z0-9_-]{11}",str(job.get("video_id") or ""))]
+    except Exception:
+        return   # Publishing is not set up here; nothing to list.
+    with closing(database()) as db, db:
+        for job in posted:
+            title=str((job.get("snapshot") or {}).get("title") or "YouTube Short").strip()[:150] or "YouTube Short"
+            add_subject(db,Subject(platform="YouTube",scope="Post",label=title,
+                                   reference="https://www.youtube.com/shorts/"+job["video_id"]))
+
+
 @private.get("")
 def overview():
+    track_youtube_posts()
     with closing(database()) as db, db:
         subjects=[dict(r) for r in db.execute("SELECT * FROM subjects ORDER BY id DESC")]
         reports=[]
@@ -236,6 +252,7 @@ def refresh_website(subject_id):
 
 @private.post("/refresh")
 def refresh_report():
+    track_youtube_posts()
     with closing(database()) as db:
         subjects = list(db.execute("SELECT * FROM subjects ORDER BY id"))
     statuses = []
