@@ -1,7 +1,7 @@
 <!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Owner Studio · TrafficLift Pro</title>
 <style>
-*{box-sizing:border-box}body{margin:0;background:#f6f4ec;color:#1c302c;font:17px/1.55 system-ui,sans-serif}main{max-width:680px;margin:auto;padding:24px}header{border-bottom:1px solid #bac4bc;padding-bottom:14px}h1{font:42px Georgia,serif;margin:24px 0}label{display:block;margin:12px 0}input,select,button,.download{font:inherit;padding:10px;border:1px solid #91a69b;border-radius:8px}input:not([type=checkbox]),select{width:100%;background:white}button,.download{background:#14513f;color:white;cursor:pointer}button:disabled{opacity:.6}a{color:#14513f}video{width:100%;max-height:58vh;background:#182625}details{margin:22px 0}summary{cursor:pointer}.download{display:inline-block;text-decoration:none}[hidden]{display:none!important}
+*{box-sizing:border-box}body{margin:0;background:#f6f4ec;color:#1c302c;font:17px/1.55 system-ui,sans-serif}main{max-width:680px;margin:auto;padding:24px}header{border-bottom:1px solid #bac4bc;padding-bottom:14px}h1{font:42px Georgia,serif;margin:24px 0}label{display:block;margin:12px 0}input,select,textarea,button,.download{font:inherit;padding:10px;border:1px solid #91a69b;border-radius:8px}input:not([type=checkbox]),select,textarea{width:100%;background:white}button,.download{background:#14513f;color:white;cursor:pointer}button:disabled{opacity:.6}a{color:#14513f}video{width:100%;max-height:58vh;background:#182625}details{margin:22px 0}summary{cursor:pointer}.download{display:inline-block;text-decoration:none}[hidden]{display:none!important}
 </style><main><header><a href="/">TrafficLift Pro</a> · <a href="/analytics">Ad Analytics</a> · <a href="/growth">TikTok 30-Day Plan</a></header><h1>Owner Studio</h1>
 <form id="unlock" hidden><label>Owner access code<input id="code" type="password" autocomplete="current-password" required></label><label><input type="checkbox" id="remember" checked> Remember this personal device for 90 days</label><button>Enter Owner Studio</button></form>
 <section id="studio" hidden><label>Saved product<select id="products"></select></label><button id="create">Create Campaign</button>
@@ -19,6 +19,19 @@
 <label>Book interior PDF (automatically selects two pages)<input id="pdf" type="file" accept="application/pdf"></label>
 <label>Inside page or detail photo<input id="inside" type="file" accept="image/*"></label><label>Second page or detail photo<input id="second" type="file" accept="image/*"></label>
 <label><input name="affiliate" type="checkbox"> This is an affiliate link</label><button>Save product</button></form></details>
+<details id="own"><summary>Post my own video</summary>
+<p>Use this for a video you already have. Choose the product in Saved product above, then pick the MP4 or the posting kit zip. Nothing posts until you press the post button.</p>
+<label>Video (MP4) or posting kit (zip)<input id="ownFile" type="file" accept=".mp4,.zip,video/mp4,application/zip"></label>
+<button type="button" id="ownLoad">Load video</button><p id="ownStatus" role="status"></p>
+<div id="ownReview" hidden><video controls playsinline id="ownPlayer"></video>
+<label>YouTube title<input id="ownTitle" maxlength="100"></label>
+<label>YouTube description<textarea id="ownDescription" rows="7" maxlength="5000"></textarea></label>
+<label>YouTube channel<select id="ownChannel"></select></label>
+<label>Who can see it<select id="ownVisibility"><option value="public">Public</option><option value="unlisted">Unlisted</option><option value="private">Private</option></select></label>
+<label>Audience<select id="ownKids"><option value="">Choose audience</option><option value="no">Not made for kids</option><option value="yes">Made for kids</option></select></label>
+<label>Realistic altered or synthetic content<select id="ownSynthetic"><option value="">Choose disclosure</option><option value="no">No disclosure required</option><option value="yes">Yes, disclose altered or synthetic content</option></select></label>
+<label><input type="checkbox" id="ownConfirm"> I watched the full video, the product and link are right, I have the rights to post it, and it is not already on this channel.</label>
+<button type="button" id="ownPost">Approve and post Short</button> <button type="button" id="ownRefresh">Refresh YouTube status</button><p id="ownYt" role="status"></p></div></details>
 <details id="auto"><summary>Autopilot: post a new video every day</summary>
 <p>Autopilot makes a fresh video for the product each day and posts it without a manual review. If the video editor stops a video, nothing posts and Autopilot pauses.</p>
 <label>Product<select id="autoProduct"></select></label>
@@ -107,8 +120,8 @@ async function loadPins(){
  }catch(e){el('pinStatus').textContent=e.message;el('pinConnect').hidden=!/connection/i.test(e.message)}
 }
 el('pinPanel').ontoggle=()=>{if(el('pinPanel').open)loadPins()};
-function showShort(job){
- const status=el('ytStatus');status.replaceChildren();
+function showShort(job,status=el('ytStatus')){
+ status.replaceChildren();
  if(!job||!job.state){status.textContent='Not posted to YouTube yet.';return}
  status.textContent='YouTube: '+job.state+(job.actual_visibility?' ('+job.actual_visibility+')':'')+(job.message?' · '+job.message:'')+' ';
  const url=job.public_url||job.studio_url;
@@ -125,6 +138,37 @@ el('ytPost').onclick=async()=>{
  el('ytPost').disabled=true;
  try{showShort(await post('/api/v1/publishing/campaign/'+el('pinPanel').dataset.id,{visibility:el('ytVisibility').value,made_for_kids:el('ytKids').value==='yes',synthetic_media:el('ytSynthetic').value==='yes',confirm:true}))}
  catch(e){el('ytStatus').textContent=e.message}finally{el('ytPost').disabled=false}
+};
+let ownId='';
+el('ownLoad').onclick=async()=>{
+ const file=el('ownFile').files[0];
+ if(!file){el('ownStatus').textContent='Choose the video or posting kit first.';return}
+ if(file.size>90*1024*1024){el('ownStatus').textContent='Choose a file smaller than 90 MB.';return}
+ el('ownLoad').disabled=true;el('ownReview').hidden=true;el('ownStatus').textContent='Loading and checking the video…';
+ try{
+   const zip=/\.zip$/i.test(file.name);
+   const video=await api('/api/v1/publishing/own-video?product='+encodeURIComponent(el('products').value),{method:'POST',headers:{'Content-Type':zip?'application/zip':'video/mp4'},body:file});
+   ownId=video.id;el('ownTitle').value=video.title;el('ownDescription').value=video.description;
+   el('ownPlayer').src='/api/v1/publishing/media/'+ownId;el('ownConfirm').checked=false;
+   const channels=[];
+   for(const slot of ['owner','tips']){try{const state=await api('/api/v1/publishing/status?slot='+slot);const channel=(state.channels||[]).find(c=>c.id===state.channel_id);if(channel)channels.push(new Option(channel.title,slot))}catch(e){}}
+   el('ownChannel').replaceChildren(...channels);
+   el('ownReview').hidden=false;
+   el('ownStatus').textContent=channels.length?'Loaded for '+el('products').selectedOptions[0].textContent+'. Watch it, check the words, then post.':'Loaded. Connect a YouTube channel in Launch Studio before posting.';
+   loadOwn();
+ }catch(e){el('ownStatus').textContent=e.message}finally{el('ownLoad').disabled=false}
+};
+async function loadOwn(){
+ try{showShort(await api('/api/v1/publishing/own-video/'+ownId),el('ownYt'))}catch(e){el('ownYt').textContent=e.message}
+}
+el('ownRefresh').onclick=loadOwn;
+el('ownPost').onclick=async()=>{
+ if(!el('ownChannel').value){el('ownYt').textContent='Connect a YouTube channel in Launch Studio first.';return}
+ if(!el('ownKids').value||!el('ownSynthetic').value){el('ownYt').textContent='Choose the audience and the disclosure first.';return}
+ if(!el('ownConfirm').checked){el('ownYt').textContent='Tick the confirmation after watching the video.';return}
+ el('ownPost').disabled=true;
+ try{showShort(await post('/api/v1/publishing/own-video/'+ownId,{slot:el('ownChannel').value,title:el('ownTitle').value,description:el('ownDescription').value,visibility:el('ownVisibility').value,made_for_kids:el('ownKids').value==='yes',synthetic_media:el('ownSynthetic').value==='yes',confirm:true}),el('ownYt'))}
+ catch(e){el('ownYt').textContent=e.message}finally{el('ownPost').disabled=false}
 };
 let autoPlans=[];
 function showAuto(rows){
