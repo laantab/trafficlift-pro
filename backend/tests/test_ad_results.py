@@ -31,3 +31,24 @@ def test_source_scope_dedup_and_sync(tmp_path,monkeypatch):
     monkeypatch.setenv("TRAFFICLIFT_HOSTED_VIDEO","1")
     monkeypatch.setenv("TRAFFICLIFT_HOSTED_VIDEO_ACCESS_TOKEN","s"*40)
     assert client.get(base).status_code==401
+
+
+def test_posted_youtube_shorts_are_listed_once(tmp_path, monkeypatch):
+    from backend import ad_results, publishing_store
+    monkeypatch.setenv("TRAFFICLIFT_VIDEO_DIR", str(tmp_path))
+    jobs = [{"state": "public", "video_id": "abcDEF12345", "snapshot": {"title": "Comic Book Creator | A new look"}},
+            {"state": "processing", "video_id": "zzzzzzzzzzz", "snapshot": {"title": "Not public yet"}},
+            {"state": "public", "video_id": "bad id", "snapshot": {"title": "Broken"}},
+            {"state": "queued", "snapshot": {"title": "Waiting"}}]
+    monkeypatch.setattr(publishing_store, "jobs", lambda: jobs)
+    for _ in range(2):
+        subjects = ad_results.overview()["subjects"]
+    shorts = [s for s in subjects if s["platform"] == "YouTube" and s["label"] != "A Season for Everyone"]
+    assert [(s["label"], s["reference"]) for s in shorts] == [
+        ("Comic Book Creator | A new look", "https://www.youtube.com/shorts/abcDEF12345")]
+    assert ad_results.video_id(shorts[0]) == "abcDEF12345"
+
+    def broken():
+        raise RuntimeError("publishing is not set up")
+    monkeypatch.setattr(publishing_store, "jobs", broken)
+    assert len(ad_results.overview()["subjects"]) == len(subjects)
