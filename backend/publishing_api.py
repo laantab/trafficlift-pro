@@ -512,6 +512,153 @@ def queue_short(source, product, title, description, link, payload, origin, iden
     return youtube.public_job(created)
 
 
+# --- Owner Studio: post a video the owner already has (an MP4 or a posting kit zip) ---
+
+KIT_COPY = 20_000
+CTA = r'link\s+(?:in|below|the)\s+(?:the\s+)?(?:description|caption)|click\s+(?:the\s+)?(?:link|below)'
+
+
+def kit_copy(text):
+    """Title and description from a posting kit's YouTube-Shorts.txt (TITLE / DESCRIPTION blocks)."""
+    parts = re.split(r'^(TITLE|DESCRIPTION)[ \t]*\r?$', text, flags=re.M)
+    found = {parts[i].lower(): parts[i + 1].strip() for i in range(1, len(parts) - 1, 2)}
+    return found.get('title', '')[:100], found.get('description', '')[:4000]
+
+
+def unpack_kit(archive_path, target):
+    """Copy the kit's one video to ``target`` and return its YouTube copy. Nothing else is extracted."""
+    import zipfile
+    try:
+        with zipfile.ZipFile(archive_path) as archive:
+            members = [item for item in archive.infolist() if not item.is_dir()]
+            videos = [item for item in members if item.filename.lower().endswith('.mp4')]
+            if len(videos) != 1 or videos[0].file_size > MAX_MEDIA:
+                raise ValueError()
+            copied = 0
+            with archive.open(videos[0]) as source, target.open('wb') as output:
+                while chunk := source.read(1024 * 1024):
+                    copied += len(chunk)
+                    if copied > MAX_MEDIA:      # the size in a zip header can lie
+                        raise ValueError()
+                    output.write(chunk)
+            notes = next((item for item in members
+                          if item.filename.rsplit('/', 1)[-1].lower() == 'youtube-shorts.txt'), None)
+            if notes and notes.file_size <= KIT_COPY:
+                return kit_copy(archive.read(notes).decode('utf-8', 'replace'))
+            return '', ''
+    except (ValueError, OSError, zipfile.BadZipFile, RuntimeError, NotImplementedError) as exc:
+        raise HTTPException(422, 'Choose a posting kit zip that holds exactly one MP4 video.') from exc
+
+
+def owner_product(key):
+    from contextlib import closing
+    from backend import campaign_api
+    if key == 'holiday':
+        details = campaign_api.HOLIDAY
+    else:
+        with closing(campaign_api.database()) as db:
+            saved = db.execute('SELECT data FROM products WHERE id=?', (key,)).fetchone()
+        if not saved:
+            raise HTTPException(404, 'Choose a saved product first.')
+        details = json.loads(saved['data'])
+    link = _marketing_url(str(details['destination']))
+    return {'id': 'owner-' + key, 'title': details['name'], 'product_url': link}
+
+
+@router.post('/own-video')
+async def import_own_video(request: Request, product: str):
+    """Keep one owner-supplied video (MP4, or a posting kit zip) ready for review. Nothing is posted here."""
+    guard(request, True)
+    details = owner_product(product)
+    kind = request.headers.get('content-type', '').split(';')[0].strip().lower()
+    if kind not in {'video/mp4', 'application/zip', 'application/x-zip-compressed'}:
+        raise HTTPException(415, 'Choose an MP4 video or a posting kit zip.')
+    root = storage() / 'publishing' / 'media'
+    root.mkdir(parents=True, exist_ok=True)
+    received = root / (uuid.uuid4().hex + '.part')
+    video = root / (uuid.uuid4().hex + '.part')
+    from starlette.concurrency import run_in_threadpool
+    try:
+        size = 0
+        with received.open('wb') as output:
+            async for chunk in request.stream():
+                size += len(chunk)
+                if size > MAX_MEDIA:
+                    raise HTTPException(413, 'Choose a file smaller than 90 MB.')
+                output.write(chunk)
+        title = description = ''
+        if kind == 'video/mp4':
+            received.replace(video)
+        else:
+            title, description = await run_in_threadpool(unpack_kit, received, video)
+        technical = await run_in_threadpool(inspect_media, video)
+        with video.open('rb') as stream:
+            media_hash = hashlib.file_digest(stream, 'sha256').hexdigest()
+        from backend.reviewed_footage import rejected_master
+        if rejected_master(media_hash):
+            raise HTTPException(422, "This master contains a previously rejected product demonstration.")
+        target = root / (media_hash + '.mp4')
+        if not target.exists():
+            video.replace(target)
+        identifier = hashlib.sha256((media_hash + details['id']).encode()).hexdigest()
+        store.put('media', identifier, {'id': identifier, 'media_hash': media_hash, 'size': target.stat().st_size,
+                                        'product': details, 'technical': technical})
+        link = details['product_url']
+        if link not in description:
+            description = (description + '\n\n' if description else '') + details['title'] + ': ' + link
+        return {'id': identifier, 'title': title or details['title'][:100], 'description': description,
+                'link': link, 'duration': technical['duration']}
+    finally:
+        received.unlink(missing_ok=True)
+        video.unlink(missing_ok=True)
+
+
+class OwnShort(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    slot: Literal['owner', 'tips'] = 'owner'
+    title: str = Field(min_length=1, max_length=100)
+    description: str = Field(min_length=1, max_length=5000)
+    visibility: Literal['private', 'unlisted', 'public']
+    made_for_kids: StrictBool
+    synthetic_media: StrictBool
+    confirm: Literal[True]
+
+    @field_validator('title', 'description')
+    @classmethod
+    def valid_copy(cls, value):
+        return Review.valid_copy(value)
+
+
+@router.get('/own-video/{identifier}')
+def own_video_status(identifier: str, request: Request):
+    guard(request)
+    found = campaign_job(identifier, 'owner-upload')
+    return JSONResponse(youtube.public_job(found) if found else {}, headers={'Cache-Control': 'private, no-store'})
+
+
+@router.post('/own-video/{identifier}')
+def publish_own_video(identifier: str, payload: OwnShort, request: Request):
+    """Queue the owner's reviewed video, with the copy shown on screen, for the chosen channel."""
+    guard(request, True)
+    media = store.get('media', identifier)
+    if not media or not str(media['product'].get('id', '')).startswith('owner-'):
+        raise HTTPException(404, 'Choose the video again.')
+    product = owner_product(media['product']['id'][len('owner-'):])
+    if product != media['product']:
+        raise HTTPException(409, 'The saved product changed. Choose the video again.')
+    link = product['product_url']
+    if link not in payload.description:
+        raise HTTPException(422, 'Keep the exact product link in the description.')
+    if re.search(CTA, payload.description, re.I):
+        raise HTTPException(422, 'Shorts description URLs are not clickable. Use an accurate channel-profile CTA.')
+    connection = youtube.credentials(slot=payload.slot)
+    if not connection.get('channel_id'):
+        raise HTTPException(409, 'Choose your YouTube channel in Launch Studio first.')
+    source = storage() / 'publishing' / 'media' / (media['media_hash'] + '.mp4')
+    return queue_short(source, product, payload.title.strip(), payload.description.strip(), link, payload,
+                       'owner-upload', identifier, connection)
+
+
 @router.get('/jobs')
 def history(request: Request):
     guard(request)
