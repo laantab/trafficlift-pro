@@ -10,7 +10,7 @@ import uuid
 from pathlib import Path
 from typing import Literal
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, PlainTextResponse
 from pydantic import BaseModel, Field, HttpUrl
 from backend import photo_video_api as studio
 from backend.campaign_editor import EditorialHold, verified
@@ -253,3 +253,8 @@ def download(job: uuid.UUID, asset: Literal["video","kit"], request: Request):
     name = "video.mp4" if asset=="video" else "campaign.zip"
     return FileResponse(root()/job.hex/name, media_type="video/mp4" if asset=="video" else "application/zip",
                         filename=None if asset=="video" else "TrafficLift-Campaign.zip",headers={"Cache-Control":"private, no-store"})
+
+
+@router.get("/tiktokJ5cLFIPmQdLhcgAzOgbqi4NvjLG1hk94.txt", response_class=PlainTextResponse, include_in_schema=False)
+def tiktok_site_verification():
+    return "tiktok-developers-site-verification=J5cLFIPmQdLhcgAzOgbqi4NvjLG1hk94"
