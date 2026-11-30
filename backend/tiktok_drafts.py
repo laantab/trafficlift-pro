@@ -27,8 +27,8 @@ def call(method, url, **kwargs):
 
 
 def credentials():
-    key = os.getenv('TIKTOK_CLIENT_KEY')
-    secret = os.getenv('TIKTOK_CLIENT_SECRET')
+    key = os.getenv('TIKTOK_CLIENT_KEY', '').strip()
+    secret = os.getenv('TIKTOK_CLIENT_SECRET', '').strip()
     if not key or not secret:
         raise HTTPException(503, 'TikTok setup is pending. Configure the sandbox client key and secret on the server.')
     return key, secret
@@ -57,7 +57,11 @@ def callback(request: Request, state: str = '', code: str = ''):
                  grant_type='authorization_code', code=code, redirect_uri=CALLBACK)).json()
     if not grant.get('access_token'):
         if grant.get('error') == 'invalid_client':
-            raise HTTPException(409, 'TikTok rejected the app credentials. Check the sandbox client key and secret on the server.')
+            reference = str(grant.get('log_id', ''))
+            detail = 'TikTok rejected the sandbox app credentials.'
+            if reference.isascii() and reference.isalnum() and len(reference) <= 80:
+                detail += ' TikTok support reference: ' + reference
+            raise HTTPException(409, detail)
         raise HTTPException(409, 'TikTok did not issue an access token. Start a fresh TikTok connection.')
     granted = set((grant.get('scope') or '').replace(',', ' ').split())
     missing = SCOPES - granted
