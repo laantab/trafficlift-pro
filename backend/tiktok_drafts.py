@@ -55,8 +55,14 @@ def callback(request: Request, state: str = '', code: str = ''):
     key, secret = credentials()
     grant = call('POST', API + '/oauth/token/', data=dict(client_key=key, client_secret=secret,
                  grant_type='authorization_code', code=code, redirect_uri=CALLBACK)).json()
-    if not SCOPES.issubset(grant.get('scope', '').split(',')) or not grant.get('access_token'):
-        raise HTTPException(409, 'Authorize both basic profile and video upload.')
+    if not grant.get('access_token'):
+        if grant.get('error') == 'invalid_client':
+            raise HTTPException(409, 'TikTok rejected the app credentials. Check the sandbox client key and secret on the server.')
+        raise HTTPException(409, 'TikTok did not issue an access token. Start a fresh TikTok connection.')
+    granted = set((grant.get('scope') or '').replace(',', ' ').split())
+    missing = SCOPES - granted
+    if missing:
+        raise HTTPException(409, 'TikTok did not grant: ' + ', '.join(sorted(missing)))
     headers = {'Authorization': 'Bearer ' + grant['access_token']}
     profile = call('GET', API + '/user/info/', headers=headers,
                    params={'fields': 'open_id,display_name'}).json().get('data', {}).get('user', {})
