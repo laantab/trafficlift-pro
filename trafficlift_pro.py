@@ -841,6 +841,8 @@ from backend.social_exports_api import router as social_exports_router
 app.include_router(social_exports_router)
 from backend.publishing_api import router as publishing_router
 app.include_router(publishing_router)
+from backend.tiktok_drafts import router as tiktok_draft_router
+app.include_router(tiktok_draft_router)
 # Separate disabled-by-default low-cost Wan visual trial.
 from backend.wan_video_api import router as wan_video_router
 app.include_router(wan_video_router)
