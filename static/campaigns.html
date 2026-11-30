@@ -24,6 +24,11 @@
 <label>Video (MP4) or posting kit (zip)<input id="ownFile" type="file" accept=".mp4,.zip,video/mp4,application/zip"></label>
 <button type="button" id="ownLoad">Load video</button><p id="ownStatus" role="status"></p>
 <div id="ownReview" hidden><video controls playsinline id="ownPlayer"></video>
+<h3>TikTok draft</h3><p>Connect your account, check its name, then send the video. Finish editing in the TikTok inbox.</p>
+<a href="/api/v1/tiktok/connect" target="_blank" rel="noopener">Connect TikTok</a>
+<button type="button" id="ttCheck">Check TikTok account</button>
+<button type="button" id="ttSend" disabled>Send to TikTok as draft</button>
+<p id="ttMessage" role="status"></p>
 <label>YouTube title<input id="ownTitle" maxlength="100"></label>
 <label>YouTube description<textarea id="ownDescription" rows="7" maxlength="5000"></textarea></label>
 <label>YouTube channel<select id="ownChannel"></select></label>
@@ -140,7 +145,25 @@ el('ytPost').onclick=async()=>{
  catch(e){el('ytStatus').textContent=e.message}finally{el('ytPost').disabled=false}
 };
 let ownId='';
+let ttAccount='';
+el('ttCheck').onclick=async()=>{
+ el('ttSend').disabled=true;
+ try {
+   const profile=await api('/api/v1/tiktok/account');
+   ttAccount=profile.open_id;
+   el('ttMessage').textContent='Connected TikTok account: '+profile.display_name;
+   el('ttSend').disabled=false;
+ } catch(e){el('ttMessage').textContent=e.message}
+};
+el('ttSend').onclick=async()=>{
+ el('ttSend').disabled=true;
+ try {
+   const result=await post('/api/v1/tiktok/draft/'+ownId+'?account='+encodeURIComponent(ttAccount),{});
+   el('ttMessage').textContent=result.message;
+ } catch(e){el('ttMessage').textContent=e.message}
+};
 el('ownLoad').onclick=async()=>{
+ ttAccount='';el('ttSend').disabled=true;el('ttMessage').textContent='';
  const file=el('ownFile').files[0];
  if(!file){el('ownStatus').textContent='Choose the video or posting kit first.';return}
  if(file.size>90*1024*1024){el('ownStatus').textContent='Choose a file smaller than 90 MB.';return}
