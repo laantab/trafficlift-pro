@@ -258,3 +258,13 @@ def download(job: uuid.UUID, asset: Literal["video","kit"], request: Request):
 @router.get("/tiktokJ5cLFIPmQdLhcgAzOgbqi4NvjLG1hk94.txt", response_class=PlainTextResponse, include_in_schema=False)
 def tiktok_site_verification():
     return "tiktok-developers-site-verification=J5cLFIPmQdLhcgAzOgbqi4NvjLG1hk94"
+
+
+@router.get("/terms", include_in_schema=False)
+def public_terms():
+    return FileResponse(ASSETS.parents[1] / "static" / "terms.html")
+
+
+@router.get("/privacy", include_in_schema=False)
+def public_privacy():
+    return FileResponse(ASSETS.parents[1] / "static" / "privacy.html")
