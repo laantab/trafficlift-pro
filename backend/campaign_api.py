@@ -121,7 +121,7 @@ def save_product(product: Product, request: Request):
 
 def build(job, product, images, lines, holiday=False):
     try:
-        if not holiday and not product.get("story"):
+        if not holiday and not product.get("story") and not product.get("breaking"):
             from backend import viral_hooks
             written = viral_hooks.write(product, earlier_hooks(job))
             if written:
@@ -157,9 +157,12 @@ def earlier_hooks(job):
     return hooks
 
 
-def launch(key, job, rotate=False, story=None):
-    """Start one campaign render. Autopilot passes rotate to reuse the oldest opening."""
-    from backend.campaigns import PRODUCT_HOOKS
+def launch(key, job, rotate=False, story=None, style="regular"):
+    """Start one campaign render. Autopilot passes rotate to reuse the oldest opening.
+
+    style "breaking" uses the Breaking News openings, banner and promo card.
+    """
+    from backend.campaigns import BREAKING, BREAKING_HOOKS, PRODUCT_HOOKS
     with database() as db:
         prior = db.execute("SELECT * FROM jobs WHERE id=?", (job,)).fetchone()
         if prior:
@@ -188,6 +191,9 @@ def launch(key, job, rotate=False, story=None):
             openings = 3 if holiday else len(PRODUCT_HOOKS)
             # Newer openings run first; the original three come last.
             order = list(range(3, openings)) + list(range(min(3, openings)))
+            if style == "breaking" and not holiday and not story:
+                order = [BREAKING + i for i in range(len(BREAKING_HOOKS))]
+                product = {**product, "breaking": True}
             variant = next((i for i in order if i not in used), None)
             if story:
                 variant = -1
@@ -197,7 +203,7 @@ def launch(key, job, rotate=False, story=None):
                     lines[1] += " I earn a commission through my link."
             if variant is None and rotate:
                 # Every opening has run: repeat the one used longest ago.
-                variant = min(range(openings), key=lambda i: max(n for n, v in enumerate(used) if v == i))
+                variant = min(order, key=lambda i: max(n for n, v in enumerate(used) if v == i))
             if variant is None:
                 raise HTTPException(409,"Every campaign opening has been used for this product.")
             studio.reserve_hosted_render()
