@@ -1,4 +1,6 @@
-"""Autopilot: one new campaign video per product per day, posted to Pinterest and/or YouTube Shorts.
+"""Autopilot: up to three new campaign videos per product per day, each at its own time.
+
+Each daily post (slot) has its own time, places to post and video style.
 
 Every video still passes the campaign editor before it can be queued. A video
 the editor holds, or any posting problem, pauses that product's Autopilot until
@@ -12,6 +14,7 @@ import uuid
 import zipfile
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
+from typing import Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -23,15 +26,19 @@ router = APIRouter(prefix="/api/v1/autopilot")
 stop = threading.Event()
 worker = None
 KEEP_DAYS = 7
+SLOTS = 3
+PLANS_TABLE = """CREATE TABLE IF NOT EXISTS plans(
+    product TEXT, board TEXT, board_name TEXT, minute INTEGER, zone TEXT,
+    enabled INTEGER, last_day TEXT DEFAULT '', job TEXT DEFAULT '', note TEXT DEFAULT '',
+    last_job TEXT DEFAULT '', pinterest INTEGER DEFAULT 1, youtube INTEGER DEFAULT 0,
+    kids INTEGER DEFAULT 0, synthetic INTEGER DEFAULT 0, facebook INTEGER DEFAULT 0,
+    slot INTEGER DEFAULT 1, style TEXT DEFAULT 'regular', PRIMARY KEY(product, slot))"""
 
 
 def database():
     db = sqlite3.connect(campaign_api.root() / "autopilot.sqlite", timeout=10)
     db.row_factory = sqlite3.Row
-    db.execute("""CREATE TABLE IF NOT EXISTS plans(
-        product TEXT PRIMARY KEY, board TEXT, board_name TEXT, minute INTEGER, zone TEXT,
-        enabled INTEGER, last_day TEXT DEFAULT '', job TEXT DEFAULT '', note TEXT DEFAULT '',
-        last_job TEXT DEFAULT '')""")
+    db.execute(PLANS_TABLE)
     db.execute("CREATE TABLE IF NOT EXISTS runs(job TEXT PRIMARY KEY, product TEXT, made REAL)")
     have = {row[1] for row in db.execute("PRAGMA table_info(plans)")}
     for column, kind in (("pinterest", "INTEGER DEFAULT 1"), ("youtube", "INTEGER DEFAULT 0"),
@@ -39,6 +46,22 @@ def database():
                          ("facebook", "INTEGER DEFAULT 0")):
         if column not in have:
             db.execute(f"ALTER TABLE plans ADD COLUMN {column} {kind}")
+    if "slot" not in have:
+        # Older sites kept one plan per product. Rebuild the table so a product
+        # can hold several daily posts; every saved plan becomes its first post.
+        db.execute("BEGIN IMMEDIATE")
+        try:
+            if "slot" not in {row[1] for row in db.execute("PRAGMA table_info(plans)")}:
+                kept = ("product,board,board_name,minute,zone,enabled,last_day,job,note,last_job,"
+                        "pinterest,youtube,kids,synthetic,facebook")
+                db.execute("ALTER TABLE plans RENAME TO plans_single")
+                db.execute(PLANS_TABLE)
+                db.execute(f"INSERT INTO plans({kept}) SELECT {kept} FROM plans_single ORDER BY rowid")
+                db.execute("DROP TABLE plans_single")
+            db.commit()
+        except Exception:
+            db.rollback()
+            raise
     return db
 
 
@@ -62,6 +85,9 @@ class Plan(BaseModel):
     # The channel owner's standing YouTube declarations for these videos.
     kids: bool = False
     synthetic: bool = False
+    # Which of the product's daily posts this is, and how its videos open.
+    slot: int = Field(default=1, ge=1, le=SLOTS)
+    style: Literal["regular", "breaking"] = "regular"
 
 
 @router.get("", dependencies=[Depends(pinterest_queue.owner)])
@@ -107,33 +133,35 @@ def save(plan, now=None):
     hour, minute = map(int, plan.time.split(":"))
     local = (now or datetime.now(timezone.utc)).astimezone(zone)
     with closing(database()) as db, db:
-        before = db.execute("SELECT enabled,last_day FROM plans WHERE product=?", (plan.product,)).fetchone()
+        before = db.execute("SELECT enabled,last_day FROM plans WHERE product=? AND slot=?",
+                            (plan.product, plan.slot)).fetchone()
         last_day = before["last_day"] if before else ""
         if plan.enabled and not (before and before["enabled"]) and local.hour*60 + local.minute >= hour*60 + minute:
             # Turned on after today's posting time: the first video goes out tomorrow.
             last_day = local.strftime("%Y-%m-%d")
-        db.execute("""INSERT INTO plans(product,board,board_name,minute,zone,enabled,note,pinterest,youtube,facebook,kids,synthetic,last_day)
-                      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)
-                      ON CONFLICT(product) DO UPDATE SET board=excluded.board, board_name=excluded.board_name,
+        db.execute("""INSERT INTO plans(product,board,board_name,minute,zone,enabled,note,pinterest,youtube,facebook,kids,synthetic,last_day,slot,style)
+                      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                      ON CONFLICT(product,slot) DO UPDATE SET style=excluded.style,
+                      board=excluded.board, board_name=excluded.board_name,
                       minute=excluded.minute, zone=excluded.zone, enabled=excluded.enabled, note=excluded.note,
                       pinterest=excluded.pinterest, youtube=excluded.youtube, facebook=excluded.facebook,
                       kids=excluded.kids, synthetic=excluded.synthetic, last_day=excluded.last_day""",
                    (plan.product, board["id"], board["name"], hour*60+minute, plan.zone, int(plan.enabled),
                     "On. A new video posts each day at this time." if plan.enabled else "Off.",
                     int(plan.pinterest), int(plan.youtube), int(plan.facebook), int(plan.kids),
-                    int(plan.synthetic), last_day))
+                    int(plan.synthetic), last_day, plan.slot, plan.style))
     start()
     return plans()
 
 
-def update(product, **fields):
+def update(product, slot, **fields):
     with closing(database()) as db, db:
-        db.execute("UPDATE plans SET " + ",".join(k+"=?" for k in fields) + " WHERE product=?",
-                   (*fields.values(), product))
+        db.execute("UPDATE plans SET " + ",".join(k+"=?" for k in fields) + " WHERE product=? AND slot=?",
+                   (*fields.values(), product, slot))
 
 
-def pause(product, reason):
-    update(product, enabled=0, job="", note="Paused: " + reason)
+def pause(product, slot, reason):
+    update(product, slot, enabled=0, job="", note="Paused: " + reason)
 
 
 def clear_old_videos():
@@ -163,27 +191,27 @@ def tick(now=None):
     with closing(database()) as db:
         active = [dict(r) for r in db.execute("SELECT * FROM plans WHERE enabled=1")]
     for plan in active:
-        product = plan["product"]
+        product, slot = plan["product"], plan["slot"]
         try:
             if plan["last_job"]:
                 with closing(pinterest_queue.database()) as db:
                     pin = db.execute("SELECT state FROM pins WHERE campaign=?", (plan["last_job"],)).fetchone()
                 if pin and pin[0] in ("failed", "check board"):
-                    update(product, last_job="")
-                    pause(product, "Pinterest did not confirm the last video. Check the Pinterest connection.")
+                    update(product, slot, last_job="")
+                    pause(product, slot, "Pinterest did not confirm the last video. Check the Pinterest connection.")
                     continue
                 if plan["youtube"]:
                     from backend import publishing_api
                     short = publishing_api.campaign_job(plan["last_job"])
                     if short and short["state"] in ("failed", "needs_attention"):
-                        update(product, last_job="")
-                        pause(product, "YouTube did not confirm the last video. Open Launch Studio to check it.")
+                        update(product, slot, last_job="")
+                        pause(product, slot, "YouTube did not confirm the last video. Open Launch Studio to check it.")
                         continue
                 if plan["facebook"]:
                     reel_state = facebook_publisher.status_for("campaign", plan["last_job"])
                     if reel_state in ("failed", "check feed"):
-                        update(product, last_job="")
-                        pause(product, "Facebook did not confirm the last video. Check the Facebook connection.")
+                        update(product, slot, last_job="")
+                        pause(product, slot, "Facebook did not confirm the last video. Check the Facebook connection.")
                         continue
             if plan["job"]:
                 with closing(campaign_api.database()) as db:
@@ -192,7 +220,7 @@ def tick(now=None):
                 if status == "rendering":
                     continue
                 if status != "ready":
-                    pause(product, "the video editor stopped today's video. Nothing was posted."
+                    pause(product, slot, "the video editor stopped today's video. Nothing was posted."
                           if status == "held" else "today's video could not be made. Nothing was posted.")
                     continue
                 sent = []
@@ -214,7 +242,7 @@ def tick(now=None):
                                              caption, campaign_api.root() / plan["job"] / "video.mp4",
                                              when=time.time() + 60)
                     sent.append("Facebook")
-                update(product, job="", last_job=plan["job"],
+                update(product, slot, job="", last_job=plan["job"],
                        note="Sent a new video to " + " and ".join(sent) + " on " + plan["last_day"] + ".")
                 continue
             local = now.astimezone(ZoneInfo(plan["zone"]))
@@ -224,18 +252,18 @@ def tick(now=None):
             clear_old_videos()
             job = uuid.uuid4().hex
             try:
-                campaign_api.launch(product, job, rotate=True)
+                campaign_api.launch(product, job, rotate=True, style=plan["style"])
             except HTTPException as busy:
                 if "rendering" in str(busy.detail):
                     continue  # Another video is being made; try again shortly.
                 raise
             with closing(database()) as db, db:
                 db.execute("INSERT INTO runs VALUES(?,?,?)", (job, product, time.time()))
-            update(product, last_day=day, job=job, note="Making today's video…")
+            update(product, slot, last_day=day, job=job, note="Making today's video…")
         except HTTPException as problem:
-            pause(product, str(problem.detail))
+            pause(product, slot, str(problem.detail))
         except Exception:
-            pause(product, "something went wrong. Nothing was posted.")
+            pause(product, slot, "something went wrong. Nothing was posted.")
 
 
 def run():
@@ -255,9 +283,8 @@ def start():
     if not worker or not worker.is_alive():
         # A video being made when the site restarted cannot finish.
         with closing(database()) as db, db:
-            for row in db.execute("SELECT product FROM plans WHERE job!='' AND enabled=1").fetchall():
-                db.execute("UPDATE plans SET job='', note=? WHERE product=?",
-                           ("The site restarted while making a video. The next one posts tomorrow.", row[0]))
+            db.execute("UPDATE plans SET job='', note=? WHERE job!='' AND enabled=1",
+                       ("The site restarted while making a video. The next one posts tomorrow.",))
         stop.clear()
         worker = threading.Thread(target=run, daemon=True)
         worker.start()

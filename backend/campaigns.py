@@ -36,6 +36,19 @@ PRODUCT_OPENINGS = [
     ("This is what {name} looks like up close.", "Up close", "Up close"),
 ]
 PRODUCT_HOOKS = [hook for hook, _, _ in PRODUCT_OPENINGS]
+# "Breaking News" openings: spoken hook and title angle. Campaign jobs store
+# these as variant BREAKING + position so they rotate apart from the openings above.
+BREAKING = 100
+BREAKING_COVER = "Breaking news"
+BREAKING_OPENINGS = [
+    ("Breaking news. People are ditching expensive gifts for {name}.", "People are switching"),
+    ("Breaking news. Have you seen {name} yet?", "Have you seen it?"),
+    ("Breaking news. Your next gift idea just came in: {name}.", "A new gift idea"),
+    ("Breaking news. Stop what you're doing and look at {name}.", "Stop and look"),
+    ("Breaking news. This just in: {name} is worth a closer look.", "This just in"),
+    ("Breaking news. Here's the story on {name} in ten seconds.", "The ten second story"),
+]
+BREAKING_HOOKS = [hook for hook, _ in BREAKING_OPENINGS]
 
 
 def plan(product, index, holiday=False):
@@ -45,7 +58,7 @@ def plan(product, index, holiday=False):
         middle = "Color a Christmas scene, then turn to the facing page and make the memory yours."
         ending = "Give someone a place for their memories. Find A Season for Everyone on Amazon."
     else:
-        hook = PRODUCT_HOOKS[index].format(name=name)
+        hook = (BREAKING_HOOKS[index-BREAKING] if index >= BREAKING else PRODUCT_HOOKS[index]).format(name=name)
         answer = product["feature"]
         middle = product.get("prompt") or "Here's a closer look."
         ending = f"Take a look at {name} through the product link."
@@ -69,9 +82,13 @@ def shorts_package(product, lines):
         angle = ("Who makes you smile?", "Inside the Christmas journal", "A Christmas memory")[index]
         cover = ("That one person", "Finish this thought", "Remember when?")[index]
     else:
+        breaking = next((angle for hook, angle in BREAKING_OPENINGS
+                         if hook.format(name=product["name"]) == lines[0]), None)
         index = next((i for i, hook in enumerate(PRODUCT_HOOKS)
                       if hook.format(name=product["name"]) == lines[0]), 0)
         _, angle, cover = PRODUCT_OPENINGS[index]
+        if breaking:
+            angle, cover = breaking, BREAKING_COVER
         cover = product.get("cover_text") or cover
     title = f"{name} | {angle}"
     if len(title) > 60:
@@ -97,6 +114,34 @@ def posts(product, lines):
         "facebook-reels": f"{disclosure}{hook}\n\nTake a closer look at {name} in this reel. {lines[-1]}\n{link}",
         "linkedin": f"{disclosure}One detail worth a closer look in {name} is {detail}. This short demonstration shows it in context.\n{link}",
     }
+
+
+def breaking_overlay(draw, fontfile, name, scene):
+    """Red BREAKING NEWS bar on every scene, plus a lower promo card once the opening has played.
+
+    Both sit outside the artwork area (rows 245 to 1365) and the caption box, so
+    the editor's frame review still sees the original art untouched.
+    """
+    from PIL import ImageFont
+    draw.rectangle((0, 16, 1080, 96), fill="#c81e28")
+    draw.text((540, 56), "BREAKING NEWS", font=ImageFont.truetype(fontfile, 50), fill="white", anchor="mm")
+    if scene == 0:
+        return
+    draw.rounded_rectangle((54, 1752, 984, 1888), radius=28, fill="#12151c")
+    draw.rounded_rectangle((74, 1772, 234, 1868), radius=18, fill="#c81e28")
+    draw.text((154, 1820), "NEWS", font=ImageFont.truetype(fontfile, 40), fill="white", anchor="mm")
+    pill = ImageFont.truetype(fontfile, 34)
+    draw.rounded_rectangle((724, 1780, 964, 1860), radius=40, fill="#c81e28")
+    draw.text((844, 1820), "Link below", font=pill, fill="white", anchor="mm")
+    label = textwrap.fill(name, 24, max_lines=2, placeholder="…")
+    size = 40
+    while size > 20:
+        box = draw.multiline_textbbox((0, 0), label, font=ImageFont.truetype(fontfile, size), spacing=6)
+        if box[2]-box[0] <= 440 and box[3]-box[1] <= 96:
+            break
+        size -= 2
+    draw.multiline_text((258, 1820), label, font=ImageFont.truetype(fontfile, size), fill="white",
+                        anchor="lm", spacing=6)
 
 
 def render_campaign(directory, product, images, lines):
@@ -147,6 +192,8 @@ def render_campaign(directory, product, images, lines):
         draw.multiline_text((519,1565), caption, font=font, fill="white", anchor="mm", align="center", spacing=9)
         if i == 0:
             draw.text((519, 1310), short["cover_text"], font=font, fill="#24433b", anchor="mm")
+        if product.get("breaking"):
+            breaking_overlay(draw, fontfile, product["name"], i)
         canvas.save(directory/f"scene{i}.jpg", quality=89)
         timeline.extend([f"file scene{i}.jpg", f"duration {duration}"])
     timeline.append("file scene3.jpg")

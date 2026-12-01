@@ -69,7 +69,9 @@ def autopilot_lines():
     for plan in autopilot.plans():
         places = [name for flag, name in (("youtube", "YouTube Shorts"), ("facebook", "Facebook Reels"),
                                           ("pinterest", "Pinterest")) if plan.get(flag)]
-        lines.append(f"- {plan['name']}: {'ON' if plan['enabled'] else 'OFF'}, {' + '.join(places) or 'nowhere'} "
+        label = plan["name"] + (f" (post {plan['slot']})" if plan.get("slot", 1) > 1 else "")
+        label += ", Breaking News style" if plan.get("style") == "breaking" else ""
+        lines.append(f"- {label}: {'ON' if plan['enabled'] else 'OFF'}, {' + '.join(places) or 'nowhere'} "
                      f"at {plan['time']}. {plan.get('note') or ''}".rstrip())
     return lines
 

@@ -37,9 +37,11 @@
 <label>Realistic altered or synthetic content<select id="ownSynthetic"><option value="">Choose disclosure</option><option value="no">No disclosure required</option><option value="yes">Yes, disclose altered or synthetic content</option></select></label>
 <label><input type="checkbox" id="ownConfirm"> I watched the full video, the product and link are right, I have the rights to post it, and it is not already on this channel.</label>
 <button type="button" id="ownPost">Approve and post Short</button> <button type="button" id="ownRefresh">Refresh YouTube status</button><p id="ownYt" role="status"></p></div></details>
-<details id="auto"><summary>Autopilot: post a new video every day</summary>
-<p>Autopilot makes a fresh video for the product each day and posts it without a manual review. If the video editor stops a video, nothing posts and Autopilot pauses.</p>
+<details id="auto"><summary>Autopilot: post new videos every day</summary>
+<p>Autopilot makes a fresh video for the product and posts it without a manual review. Each product can have up to three posts a day, each with its own time, places to post and video style. If the video editor stops a video, nothing posts and that post pauses.</p>
 <label>Product<select id="autoProduct"></select></label>
+<label>Which daily post<select id="autoSlot"><option value="1">First post of the day</option><option value="2">Second post of the day</option><option value="3">Third post of the day</option></select></label>
+<label>Video style<select id="autoStyle"><option value="regular">Regular opening</option><option value="breaking">Breaking News opening, banner and promo card</option></select></label>
 <label><input type="checkbox" id="autoYoutube"> Post to YouTube Shorts (public)</label>
 <label>YouTube audience<select id="autoKids"><option value="no">Not made for kids</option><option value="yes">Made for kids</option></select></label>
 <label>YouTube altered or synthetic content<select id="autoSynthetic"><option value="no">No disclosure required</option><option value="yes">Yes, disclose altered or synthetic content</option></select></label>
@@ -47,7 +49,7 @@
 <label>Pinterest board<select id="autoBoard"></select></label>
 <label><input type="checkbox" id="autoFacebook"> Post to your Facebook Page as a Reel</label>
 <label>Daily posting time on this device<input type="time" id="autoTime" value="09:00"></label>
-<label><input type="checkbox" id="autoOn"> Autopilot is on for this product</label>
+<label><input type="checkbox" id="autoOn"> This daily post is on</label>
 <button type="button" id="autoSave">Save Autopilot</button><p id="autoStatus" role="status"></p><ul id="autoList"></ul></details>
 <details id="trials"><summary>Newspaper free-trial links</summary>
 <p>Each link gives one person one clean copy of What Happened on the Day I Was Born. After it is used, the link stops working, even if it is passed on.</p>
@@ -196,11 +198,12 @@ el('ownPost').onclick=async()=>{
 let autoPlans=[];
 function showAuto(rows){
  autoPlans=rows;
- el('autoList').replaceChildren(...rows.map(row=>{const li=document.createElement('li');li.textContent=row.name+' · '+[row.youtube?'YouTube Shorts':'',row.facebook?'Facebook Reels':'',row.pinterest?'Pinterest: '+row.board_name:''].filter(Boolean).join(' + ')+' · '+row.time+' · '+(row.enabled?'On':'Off')+' · '+row.note;return li}));
+ el('autoList').replaceChildren(...rows.map(row=>{const li=document.createElement('li');li.textContent=row.name+' · Post '+row.slot+(row.style==='breaking'?' · Breaking News':'')+' · '+[row.youtube?'YouTube Shorts':'',row.facebook?'Facebook Reels':'',row.pinterest?'Pinterest: '+row.board_name:''].filter(Boolean).join(' + ')+' · '+row.time+' · '+(row.enabled?'On':'Off')+' · '+row.note;return li}));
  fillAuto();
 }
 function fillAuto(){
- const plan=autoPlans.find(row=>row.product===el('autoProduct').value);
+ const plan=autoPlans.find(row=>row.product===el('autoProduct').value&&String(row.slot)===el('autoSlot').value);
+ el('autoStyle').value=plan?plan.style:'regular';
  el('autoOn').checked=!!(plan&&plan.enabled);
  if(plan){el('autoTime').value=plan.time;if([...el('autoBoard').options].some(o=>o.value===plan.board))el('autoBoard').value=plan.board}
  el('autoYoutube').checked=!!(plan&&plan.youtube);el('autoPinterest').checked=!!(plan&&plan.pinterest);el('autoFacebook').checked=!!(plan&&plan.facebook);
@@ -215,7 +218,7 @@ async function loadAuto(){
    el('autoBoard').replaceChildren(...boards.map(b=>new Option(b.name,b.id)));
    showAuto(await api('/api/v1/autopilot'));
    el('autoSave').disabled=false;
-   el('autoStatus').textContent='Choose a product, where to post and a time, then save.';
+   el('autoStatus').textContent='Choose a product, which daily post, where to post and a time, then save.';
  }catch(e){el('autoStatus').textContent=e.message}
 }
 el('auto').ontoggle=()=>{if(el('auto').open)loadAuto()};
@@ -236,10 +239,10 @@ el('trialCopy').onclick=async()=>{
  try{await navigator.clipboard.writeText(links);el('trialStatus').textContent='Copied '+trialRows.filter(r=>!r.used).length+' unused links.'}
  catch(e){el('trialStatus').textContent='Could not copy. Select the links above and copy them.'}
 };
-el('autoProduct').onchange=fillAuto;
+el('autoProduct').onchange=fillAuto;el('autoSlot').onchange=fillAuto;
 el('autoSave').onclick=async()=>{
  el('autoSave').disabled=true;
- try{showAuto(await post('/api/v1/autopilot',{product:el('autoProduct').value,board:el('autoPinterest').checked?el('autoBoard').value:'',time:el('autoTime').value,zone:Intl.DateTimeFormat().resolvedOptions().timeZone,enabled:el('autoOn').checked,pinterest:el('autoPinterest').checked,youtube:el('autoYoutube').checked,facebook:el('autoFacebook').checked,kids:el('autoKids').value==='yes',synthetic:el('autoSynthetic').value==='yes'}));el('autoStatus').textContent='Saved.'}
+ try{showAuto(await post('/api/v1/autopilot',{product:el('autoProduct').value,slot:Number(el('autoSlot').value),style:el('autoStyle').value,board:el('autoPinterest').checked?el('autoBoard').value:'',time:el('autoTime').value,zone:Intl.DateTimeFormat().resolvedOptions().timeZone,enabled:el('autoOn').checked,pinterest:el('autoPinterest').checked,youtube:el('autoYoutube').checked,facebook:el('autoFacebook').checked,kids:el('autoKids').value==='yes',synthetic:el('autoSynthetic').value==='yes'}));el('autoStatus').textContent='Saved.'}
  catch(e){el('autoStatus').textContent=e.message}finally{el('autoSave').disabled=false}
 };
 el('pinRefresh').onclick=loadPins;
