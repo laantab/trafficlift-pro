@@ -4,12 +4,23 @@ A scheduled assistant fetches this once a day and emails it to the owner. The
 address carries a long private key (TRAFFICLIFT_REPORT_KEY) because that
 assistant cannot sign in to Owner Studio. The report holds view counts and
 posting status only: no tokens, links to private pages or customer details.
+
+The assistant cannot always open that address when nobody is there to approve
+it, so the site can also email the same text to the owner once a day. That
+needs an email login in TRAFFICLIFT_REPORT_EMAIL_USER and
+TRAFFICLIFT_REPORT_EMAIL_PASSWORD (for Gmail, an app password); without both,
+nothing is sent.
 """
 import hmac
 import json
 import os
+import smtplib
+import threading
+import time
 from contextlib import closing
 from datetime import datetime, timezone
+from email.message import EmailMessage
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import PlainTextResponse
@@ -113,3 +124,89 @@ def daily_report(key: str):
     if len(configured) < 32 or not hmac.compare_digest(key.encode(), configured.encode()):
         raise HTTPException(404, "Not found.")
     return PlainTextResponse(build(), headers={"Cache-Control": "no-store", "X-Robots-Tag": "noindex"})
+
+
+# ── Daily email of the same text ────────────────────────────────────────────
+EMAIL_SUBJECT = "TrafficLift raw report"
+RETRY_SECONDS = 15 * 60
+stop = threading.Event()
+worker = None
+last_try = 0.0
+
+
+def email_settings():
+    """The email login, or None when it is not set up."""
+    user = os.getenv("TRAFFICLIFT_REPORT_EMAIL_USER", "").strip()
+    password = "".join(os.getenv("TRAFFICLIFT_REPORT_EMAIL_PASSWORD", "").split())   # app passwords paste with spaces
+    if not user or not password:
+        return None
+    hour, _, minute = (os.getenv("TRAFFICLIFT_REPORT_EMAIL_TIME", "").strip() or "09:45").partition(":")
+    try:
+        at = int(hour) * 60 + int(minute or 0)
+    except ValueError:
+        at = 9 * 60 + 45
+    return {"user": user, "password": password,
+            "to": os.getenv("TRAFFICLIFT_REPORT_EMAIL_TO", "").strip() or user,
+            "host": os.getenv("TRAFFICLIFT_REPORT_EMAIL_HOST", "").strip() or "smtp.gmail.com",
+            "minute": at, "zone": os.getenv("TRAFFICLIFT_REPORT_EMAIL_ZONE", "").strip() or "America/Los_Angeles"}
+
+
+def sent_day_file():
+    folder = ad_results.storage() / "analytics"
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder / "report-email-day.txt"
+
+
+def send(settings, text, day):
+    message = EmailMessage()
+    message["Subject"] = f"{EMAIL_SUBJECT}: {day}"
+    message["From"] = settings["user"]
+    message["To"] = settings["to"]
+    message.set_content(text)
+    with smtplib.SMTP_SSL(settings["host"], 465, timeout=30) as server:
+        server.login(settings["user"], settings["password"])
+        server.send_message(message)
+
+
+def email_tick(now=None):
+    """Send today's report once, after the set time. Returns True when it was sent."""
+    global last_try
+    settings = email_settings()
+    if not settings:
+        return False
+    now = now or datetime.now(timezone.utc)
+    local = now.astimezone(ZoneInfo(settings["zone"]))
+    day = local.strftime("%Y-%m-%d")
+    if local.hour * 60 + local.minute < settings["minute"]:
+        return False
+    record = sent_day_file()
+    if record.exists() and record.read_text().strip() == day:
+        return False
+    if time.time() - last_try < RETRY_SECONDS:
+        return False
+    last_try = time.time()
+    send(settings, build(now=now), day)
+    record.write_text(day)
+    return True
+
+
+def email_run():
+    while not stop.wait(60):
+        try:
+            email_tick()
+        except Exception:
+            continue   # Try again later; the address above still works.
+
+
+@router.on_event("startup")
+def start_email():
+    global worker
+    if email_settings() and (not worker or not worker.is_alive()):
+        stop.clear()
+        worker = threading.Thread(target=email_run, name="daily-report-email", daemon=True)
+        worker.start()
+
+
+@router.on_event("shutdown")
+def stop_email():
+    stop.set()
