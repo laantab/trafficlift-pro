@@ -1,4 +1,5 @@
-"""Autopilot: one new campaign video per product per day, posted to Pinterest and/or YouTube Shorts.
+"""Autopilot: one new campaign video per product per day, or once a week, posted to Pinterest,
+YouTube Shorts and/or Facebook.
 
 Every video still passes the campaign editor before it can be queued. A video
 the editor holds, or any posting problem, pauses that product's Autopilot until
@@ -20,6 +21,7 @@ from pydantic import BaseModel, Field
 from backend import campaign_api, facebook_publisher, pinterest_queue
 
 router = APIRouter(prefix="/api/v1/autopilot")
+DAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 stop = threading.Event()
 worker = None
 KEEP_DAYS = 7
@@ -36,7 +38,7 @@ def database():
     have = {row[1] for row in db.execute("PRAGMA table_info(plans)")}
     for column, kind in (("pinterest", "INTEGER DEFAULT 1"), ("youtube", "INTEGER DEFAULT 0"),
                          ("kids", "INTEGER DEFAULT 0"), ("synthetic", "INTEGER DEFAULT 0"),
-                         ("facebook", "INTEGER DEFAULT 0")):
+                         ("facebook", "INTEGER DEFAULT 0"), ("weekday", "INTEGER DEFAULT -1")):
         if column not in have:
             db.execute(f"ALTER TABLE plans ADD COLUMN {column} {kind}")
     return db
@@ -62,6 +64,8 @@ class Plan(BaseModel):
     # The channel owner's standing YouTube declarations for these videos.
     kids: bool = False
     synthetic: bool = False
+    # -1 posts every day. 0 to 6 posts once a week, on Monday (0) to Sunday (6).
+    weekday: int = Field(default=-1, ge=-1, le=6)
 
 
 @router.get("", dependencies=[Depends(pinterest_queue.owner)])
@@ -110,18 +114,20 @@ def save(plan, now=None):
         before = db.execute("SELECT enabled,last_day FROM plans WHERE product=?", (plan.product,)).fetchone()
         last_day = before["last_day"] if before else ""
         if plan.enabled and not (before and before["enabled"]) and local.hour*60 + local.minute >= hour*60 + minute:
-            # Turned on after today's posting time: the first video goes out tomorrow.
+            # Turned on after today's posting time: the first video goes out on the next posting day.
             last_day = local.strftime("%Y-%m-%d")
-        db.execute("""INSERT INTO plans(product,board,board_name,minute,zone,enabled,note,pinterest,youtube,facebook,kids,synthetic,last_day)
-                      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)
+        note = "Off." if not plan.enabled else ("On. A new video posts each day at this time." if plan.weekday < 0
+                                               else "On. A new video posts every %s at this time." % DAYS[plan.weekday])
+        db.execute("""INSERT INTO plans(product,board,board_name,minute,zone,enabled,note,pinterest,youtube,facebook,kids,synthetic,last_day,weekday)
+                      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                       ON CONFLICT(product) DO UPDATE SET board=excluded.board, board_name=excluded.board_name,
                       minute=excluded.minute, zone=excluded.zone, enabled=excluded.enabled, note=excluded.note,
                       pinterest=excluded.pinterest, youtube=excluded.youtube, facebook=excluded.facebook,
-                      kids=excluded.kids, synthetic=excluded.synthetic, last_day=excluded.last_day""",
+                      kids=excluded.kids, synthetic=excluded.synthetic, last_day=excluded.last_day,
+                      weekday=excluded.weekday""",
                    (plan.product, board["id"], board["name"], hour*60+minute, plan.zone, int(plan.enabled),
-                    "On. A new video posts each day at this time." if plan.enabled else "Off.",
-                    int(plan.pinterest), int(plan.youtube), int(plan.facebook), int(plan.kids),
-                    int(plan.synthetic), last_day))
+                    note, int(plan.pinterest), int(plan.youtube), int(plan.facebook), int(plan.kids),
+                    int(plan.synthetic), last_day, plan.weekday))
     start()
     return plans()
 
@@ -221,6 +227,8 @@ def tick(now=None):
             day = local.strftime("%Y-%m-%d")
             if plan["last_day"] == day or local.hour*60 + local.minute < plan["minute"]:
                 continue
+            if plan["weekday"] >= 0 and local.weekday() != plan["weekday"]:
+                continue
             clear_old_videos()
             job = uuid.uuid4().hex
             try:
@@ -257,7 +265,7 @@ def start():
         with closing(database()) as db, db:
             for row in db.execute("SELECT product FROM plans WHERE job!='' AND enabled=1").fetchall():
                 db.execute("UPDATE plans SET job='', note=? WHERE product=?",
-                           ("The site restarted while making a video. The next one posts tomorrow.", row[0]))
+                           ("The site restarted while making a video. The next one posts on the next posting day.", row[0]))
         stop.clear()
         worker = threading.Thread(target=run, daemon=True)
         worker.start()

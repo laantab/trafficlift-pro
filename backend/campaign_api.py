@@ -41,6 +41,8 @@ class Product(BaseModel):
     feature: str = Field(min_length=3, max_length=120)
     prompt: str = Field(default="", max_length=100)
     affiliate: bool = False
+    # One extra line for the post text, such as a new-customer offer and its link. Shown just above the product link.
+    offer: str = Field(default="", max_length=160, pattern=r"^[^\r\n]*$")
     interior_pdf: str = Field(default="", max_length=50_000_000)
     images: list[str] = Field(min_length=1, max_length=3)
 

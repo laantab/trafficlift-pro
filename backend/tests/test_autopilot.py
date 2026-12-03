@@ -184,3 +184,45 @@ def test_facebook_plan_needs_a_connected_page(tmp_path, monkeypatch):
     with pytest.raises(HTTPException):
         autopilot.save(autopilot.Plan(product="holiday", time="09:00", zone="America/Los_Angeles", enabled=True,
                                       pinterest=False, youtube=False, facebook=True))
+
+
+def test_weekly_plan_posts_only_on_its_day(tmp_path, monkeypatch):
+    setup(tmp_path, monkeypatch)
+    thursday = datetime(2026, 12, 3, 23, 0, tzinfo=timezone.utc)          # Thursday 3:00 PM Pacific
+    rows = autopilot.save(autopilot.Plan(product="holiday", board="123", time="10:00", zone="America/Los_Angeles",
+                                         enabled=True, weekday=5), now=thursday)
+    assert rows[0]["weekday"] == 5 and "every Saturday" in rows[0]["note"]
+
+    def videos():
+        with campaign_api.database() as db:
+            return [r[0] for r in db.execute("SELECT id FROM jobs")]
+
+    autopilot.tick(datetime(2026, 12, 4, 19, 0, tzinfo=timezone.utc))    # Friday 11:00 AM: not its day
+    assert not videos()
+    autopilot.tick(datetime(2026, 12, 5, 17, 0, tzinfo=timezone.utc))    # Saturday 9:00 AM: too early
+    assert not videos()
+    autopilot.tick(datetime(2026, 12, 5, 19, 0, tzinfo=timezone.utc))    # Saturday 11:00 AM
+    first = videos()
+    assert len(first) == 1
+    ready(first[0])
+    monkeypatch.setattr(pins.time, "time", lambda: datetime(2026, 12, 5, 19, 1, tzinfo=timezone.utc).timestamp())
+    autopilot.tick(datetime(2026, 12, 5, 19, 1, tzinfo=timezone.utc))    # posts it
+    for day in range(6, 12):                                             # Sunday to Friday: nothing new
+        autopilot.tick(datetime(2026, 12, day, 19, 0, tzinfo=timezone.utc))
+    assert len(videos()) == 1
+    autopilot.tick(datetime(2026, 12, 12, 19, 0, tzinfo=timezone.utc))   # the next Saturday
+    assert len(videos()) == 2
+
+
+def test_daily_plans_are_unchanged_and_the_offer_line_sits_above_the_link():
+    assert autopilot.Plan(product="holiday", time="09:00", zone="America/Los_Angeles", enabled=True).weekday == -1
+    product = {"name": "Warm House Slippers", "destination": "https://temu.to/k/abc", "feature": "Fur-lined slippers for cold floors",
+               "prompt": "", "affiliate": True, "offer": "New to the Temu app? First-time offer: https://temu.to/k/new"}
+    lines = campaigns.plan(product, 0)
+    drafts = campaigns.posts(product, lines)
+    for text in drafts.values():
+        tail = text.splitlines()[-2:]
+        assert tail == [product["offer"], product["destination"]] and "commission" in text.lower()
+    campaign_editor.check_copy(product, lines, drafts)                    # the editor still accepts it
+    plain = campaigns.posts({**product, "offer": ""}, lines)
+    assert all(product["offer"] not in text and text.splitlines()[-1] == product["destination"] for text in plain.values())

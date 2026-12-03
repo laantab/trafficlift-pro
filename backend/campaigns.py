@@ -55,13 +55,19 @@ def plan(product, index, holiday=False):
     return lines
 
 
+def offer(product):
+    """The saved extra offer line, ready to sit just above the product link."""
+    line = (product.get("offer") or "").strip()
+    return line + "\n" if line else ""
+
+
 def shorts_package(product, lines):
     """Pair a product-led title with a short visual cue and the actual spoken hook."""
     if product.get("story"):
         disclosure = "I earn a commission through my link. " if product["affiliate"] else ""
         return {"format": "Story Reel", "title": lines[0][:100], "hook": lines[0],
                 "cover_text": "What would you say?", "narration": lines,
-                "description": disclosure + lines[2] + "\n" + lines[3] + "\n" + product["destination"]}
+                "description": disclosure + lines[2] + "\n" + lines[3] + "\n" + offer(product) + product["destination"]}
     name = product["name"].strip()
     holiday = product == HOLIDAY
     if holiday:
@@ -77,13 +83,13 @@ def shorts_package(product, lines):
     if len(title) > 60:
         title = name
     disclosure = "I earn a commission through this link. " if product["affiliate"] else ""
-    description = f"{disclosure}{name} — {product['feature'].rstrip('.')}.\n{lines[-1]}\n{product['destination']}"
+    description = f"{disclosure}{name} — {product['feature'].rstrip('.')}.\n{lines[-1]}\n{offer(product)}{product['destination']}"
     return {"format": "Product Reel", "title": title, "cover_text": cover, "hook": lines[0],
             "narration": lines, "description": description}
 
 
 def posts(product, lines):
-    name, link = product["name"], product["destination"]
+    name, link = product["name"], offer(product) + product["destination"]
     hook, detail = lines[0], product["feature"].rstrip(".")
     disclosure = "I earn a commission through this link. " if product["affiliate"] else ""
     short = shorts_package(product, lines)

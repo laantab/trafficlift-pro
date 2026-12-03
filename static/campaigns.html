@@ -18,6 +18,7 @@
 <label>Cover or verified product photo<input id="cover" type="file" accept="image/*" required></label>
 <label>Book interior PDF (automatically selects two pages)<input id="pdf" type="file" accept="application/pdf"></label>
 <label>Inside page or detail photo<input id="inside" type="file" accept="image/*"></label><label>Second page or detail photo<input id="second" type="file" accept="image/*"></label>
+<label>Extra offer line for the post text (optional, shown just above the product link)<input name="offer" maxlength="160" placeholder="New customers: see the first-order offer https://…"></label>
 <label><input name="affiliate" type="checkbox"> This is an affiliate link</label><button>Save product</button></form></details>
 <details id="own"><summary>Post my own video</summary>
 <p>Use this for a video you already have. Choose the product in Saved product above, then pick the MP4 or the posting kit zip. Nothing posts until you press the post button.</p>
@@ -37,8 +38,8 @@
 <label>Realistic altered or synthetic content<select id="ownSynthetic"><option value="">Choose disclosure</option><option value="no">No disclosure required</option><option value="yes">Yes, disclose altered or synthetic content</option></select></label>
 <label><input type="checkbox" id="ownConfirm"> I watched the full video, the product and link are right, I have the rights to post it, and it is not already on this channel.</label>
 <button type="button" id="ownPost">Approve and post Short</button> <button type="button" id="ownRefresh">Refresh YouTube status</button><p id="ownYt" role="status"></p></div></details>
-<details id="auto"><summary>Autopilot: post a new video every day</summary>
-<p>Autopilot makes a fresh video for the product each day and posts it without a manual review. If the video editor stops a video, nothing posts and Autopilot pauses.</p>
+<details id="auto"><summary>Autopilot: post a new video every day or once a week</summary>
+<p>Autopilot makes a fresh video for the product each day, or once a week, and posts it without a manual review. If the video editor stops a video, nothing posts and Autopilot pauses.</p>
 <label>Product<select id="autoProduct"></select></label>
 <label><input type="checkbox" id="autoYoutube"> Post to YouTube Shorts (public)</label>
 <label>YouTube audience<select id="autoKids"><option value="no">Not made for kids</option><option value="yes">Made for kids</option></select></label>
@@ -46,7 +47,8 @@
 <label><input type="checkbox" id="autoPinterest"> Post to Pinterest</label>
 <label>Pinterest board<select id="autoBoard"></select></label>
 <label><input type="checkbox" id="autoFacebook"> Post to your Facebook Page as a Reel</label>
-<label>Daily posting time on this device<input type="time" id="autoTime" value="09:00"></label>
+<label>How often<select id="autoDay"><option value="-1">Every day</option><option value="0">Once a week, on Monday</option><option value="1">Once a week, on Tuesday</option><option value="2">Once a week, on Wednesday</option><option value="3">Once a week, on Thursday</option><option value="4">Once a week, on Friday</option><option value="5">Once a week, on Saturday</option><option value="6">Once a week, on Sunday</option></select></label>
+<label>Posting time on this device<input type="time" id="autoTime" value="09:00"></label>
 <label><input type="checkbox" id="autoOn"> Autopilot is on for this product</label>
 <button type="button" id="autoSave">Save Autopilot</button><p id="autoStatus" role="status"></p><ul id="autoList"></ul></details>
 <details id="trials"><summary>Newspaper free-trial links</summary>
@@ -204,7 +206,7 @@ function fillAuto(){
  el('autoOn').checked=!!(plan&&plan.enabled);
  if(plan){el('autoTime').value=plan.time;if([...el('autoBoard').options].some(o=>o.value===plan.board))el('autoBoard').value=plan.board}
  el('autoYoutube').checked=!!(plan&&plan.youtube);el('autoPinterest').checked=!!(plan&&plan.pinterest);el('autoFacebook').checked=!!(plan&&plan.facebook);
- el('autoKids').value=plan&&plan.kids?'yes':'no';el('autoSynthetic').value=plan&&plan.synthetic?'yes':'no';
+ el('autoKids').value=plan&&plan.kids?'yes':'no';el('autoSynthetic').value=plan&&plan.synthetic?'yes':'no';el('autoDay').value=String(plan&&plan.weekday!=null?plan.weekday:-1);
 }
 async function loadAuto(){
  el('autoSave').disabled=true;el('autoStatus').textContent='Checking Autopilot…';
@@ -239,7 +241,7 @@ el('trialCopy').onclick=async()=>{
 el('autoProduct').onchange=fillAuto;
 el('autoSave').onclick=async()=>{
  el('autoSave').disabled=true;
- try{showAuto(await post('/api/v1/autopilot',{product:el('autoProduct').value,board:el('autoPinterest').checked?el('autoBoard').value:'',time:el('autoTime').value,zone:Intl.DateTimeFormat().resolvedOptions().timeZone,enabled:el('autoOn').checked,pinterest:el('autoPinterest').checked,youtube:el('autoYoutube').checked,facebook:el('autoFacebook').checked,kids:el('autoKids').value==='yes',synthetic:el('autoSynthetic').value==='yes'}));el('autoStatus').textContent='Saved.'}
+ try{showAuto(await post('/api/v1/autopilot',{product:el('autoProduct').value,board:el('autoPinterest').checked?el('autoBoard').value:'',time:el('autoTime').value,zone:Intl.DateTimeFormat().resolvedOptions().timeZone,enabled:el('autoOn').checked,pinterest:el('autoPinterest').checked,youtube:el('autoYoutube').checked,facebook:el('autoFacebook').checked,kids:el('autoKids').value==='yes',synthetic:el('autoSynthetic').value==='yes',weekday:Number(el('autoDay').value)}));el('autoStatus').textContent='Saved.'}
  catch(e){el('autoStatus').textContent=e.message}finally{el('autoSave').disabled=false}
 };
 el('pinRefresh').onclick=loadPins;
