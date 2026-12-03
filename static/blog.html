@@ -1,0 +1,74 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Blog Writer · TrafficLift Pro</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f6f4ec;color:#1c302c;font:17px/1.55 system-ui,sans-serif}
+main{max-width:760px;margin:auto;padding:24px}header{border-bottom:1px solid #bac4bc;padding-bottom:14px}
+h1{font:38px Georgia,serif;margin:22px 0 6px}h2{font:26px Georgia,serif;margin:34px 0 8px}
+a{color:#14513f}button{font:inherit;padding:10px 18px;border:1px solid #91a69b;border-radius:8px;background:#14513f;color:white;cursor:pointer;margin:6px 8px 0 0}
+button.plain{background:white;color:#14513f}button:disabled{opacity:.55;cursor:default}
+.card{background:white;border:1px solid #cfd8d0;border-radius:14px;padding:18px;margin:14px 0}
+.ask{border:2px solid #d9a93b}.muted{color:#566a63;font-size:15px}.no{color:#9a2b1c;font-weight:600}.ok{color:#14613f}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}.big{font:30px Georgia,serif;display:block}
+.tag{display:inline-block;border-radius:999px;padding:1px 10px;font-size:14px;background:#dfe6df}.tag.ready{background:#f3dfa6}.tag.published{background:#cfe6d6}
+iframe{width:100%;height:520px;border:1px solid #cfd8d0;border-radius:10px;background:white;margin-top:12px}
+strong.title{display:block;font-size:19px;margin:6px 0 2px}[hidden]{display:none!important}
+</style>
+<main>
+<header><a href="/">TrafficLift Pro</a> · <a href="/owner">Owner Studio</a> · <a href="/growth">Daily Plan</a> · <a href="/analytics">Ad Analytics</a> · <a href="/scoreboard">Scoreboard</a></header>
+<h1>Blog Writer</h1>
+<p class="muted">Posts for keepitrealnow.com. Each one answers a question people search for and points to one of your books or products.</p>
+<p id="message" role="status" class="no"></p>
+<div id="app" hidden>
+<div class="grid" id="numbers"></div>
+<p class="muted" id="link"></p>
+<div id="readyBox" hidden><h2>Ready for your OK</h2><div id="ready"></div></div>
+<h2>Still to write</h2>
+<div id="todo"></div>
+<h2>On the website</h2>
+<div id="done"></div>
+</div>
+</main>
+<script>
+const el=id=>document.getElementById(id);
+const text=(tag,value,cls)=>{const node=document.createElement(tag);node.textContent=value;if(cls)node.className=cls;return node};
+function say(value,bad=true){el('message').textContent=value||'';el('message').className=bad?'no':'ok'}
+async function api(path,post){
+ const response=await fetch(path,{cache:'no-store',credentials:'same-origin',method:post?'POST':'GET'});
+ const data=await response.json().catch(()=>({}));
+ if(response.status===401)throw Error('Open the Daily Plan page and enter your owner code, then come back here.');
+ if(!response.ok)throw Error(typeof data.detail==='string'?data.detail:'That did not work. Please try again.');
+ return data;
+}
+const labels={published:'On the website',ready:'Ready for your OK','to write':'Still to write'};
+function card(post,connected){
+ const box=document.createElement('section');box.className='card'+(post.status==='ready'?' ask':'');
+ box.append(text('span','Post '+post.n+' · '+labels[post.status],'tag '+post.status.replace(' ','-')),text('strong',post.title,'title'),
+  text('p','Answers: '+post.question,'muted'),text('p','Points to: '+post.product,'muted'));
+ if(post.status==='published'&&post.url){const a=text('a','See it on the website');a.href=post.url;a.target='_blank';a.rel='noopener';box.append(a)}
+ if(post.status==='ready'){
+  const read=text('button','Read the post','plain');read.type='button';
+  read.onclick=async()=>{try{const old=box.querySelector('iframe');if(old){old.remove();read.textContent='Read the post';return}
+   const full=await api('/api/v1/blog/'+post.n);const frame=document.createElement('iframe');frame.setAttribute('sandbox','');frame.title='The post';
+   frame.srcdoc='<base target="_blank"><body style="font:17px/1.6 Georgia,serif;max-width:640px;margin:20px auto;padding:0 16px;color:#1c302c">'+full.body;
+   box.append(frame);read.textContent='Hide the post'}catch(x){say(x.message)}};
+  const go=text('button','Publish to the website');go.type='button';go.disabled=!connected;
+  go.onclick=async()=>{go.disabled=true;go.textContent='Publishing…';
+   try{render(await api('/api/v1/blog/'+post.n+'/publish',true));say('Post '+post.n+' is on the website.',false)}
+   catch(x){say(x.message);go.disabled=false;go.textContent='Publish to the website'}};
+  box.append(read,go);
+ }
+ return box;
+}
+function render(d){
+ el('app').hidden=false;
+ el('numbers').replaceChildren(...Object.keys(labels).map(key=>{const tile=document.createElement('div');tile.className='card';tile.style.margin='0';
+  tile.append(text('span',d.counts[key],'big'),text('span',labels[key],'muted'));return tile}));
+ el('link').textContent=d.connected?'Connected to keepitrealnow.com. A post goes on the website only when you press Publish.':'The website connection needs setup, so the Publish button is off.';
+ const pick=status=>d.posts.filter(post=>post.status===status).map(post=>card(post,d.connected));
+ const ready=pick('ready'),todo=pick('to write'),done=pick('published');
+ el('readyBox').hidden=!ready.length;el('ready').replaceChildren(...ready);
+ el('todo').replaceChildren(...(todo.length?todo:[text('p','Every post in the plan is written.','muted')]));
+ el('done').replaceChildren(...(done.length?done:[text('p','Nothing published yet.','muted')]));
+}
+(async()=>{await fetch('/api/v1/owner-device/enter',{method:'POST',credentials:'same-origin',cache:'no-store'}).catch(()=>{});render(await api('/api/v1/blog'))})().catch(e=>say(e.message));
+</script>

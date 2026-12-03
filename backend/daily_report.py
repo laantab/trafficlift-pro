@@ -103,6 +103,11 @@ def scoreboard_lines():
     return scoreboard.report_lines()
 
 
+def blog_lines():
+    from backend import blog_writer
+    return blog_writer.report_lines()
+
+
 def build(refresh=True, now=None):
     if refresh:
         try:
@@ -112,7 +117,8 @@ def build(refresh=True, now=None):
     now = now or datetime.now(timezone.utc)
     sections = [("POSTS (most viewed first)", post_lines), ("AUTOPILOT", autopilot_lines),
                 ("FACEBOOK REELS BY STATUS", facebook_lines), ("WEBSITE keepitrealnow.com", website_lines),
-                ("NEWSPAPER FREE-TRIAL LINKS", trial_lines), ("SCOREBOARD", scoreboard_lines)]
+                ("NEWSPAPER FREE-TRIAL LINKS", trial_lines), ("SCOREBOARD", scoreboard_lines),
+                ("BLOG keepitrealnow.com", blog_lines)]
     text = ["TrafficLift daily report", "Made " + now.strftime("%Y-%m-%d %H:%M UTC"), ""]
     for title, lines in sections:
         try:

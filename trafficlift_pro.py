@@ -859,6 +859,9 @@ app.include_router(growth_youtube_router)
 # Scoreboard: reads results, chooses the next tip video, asks the owner about larger changes.
 from backend.scoreboard import router as scoreboard_router
 app.include_router(scoreboard_router)
+# Blog Writer: the plan of blog posts for keepitrealnow.com, drafts to read, one button to publish.
+from backend.blog_writer import router as blog_writer_router
+app.include_router(blog_writer_router)
 from backend.growth_facebook import router as growth_facebook_router
 app.include_router(growth_facebook_router)
 from backend.facebook_publisher import router as facebook_publisher_router

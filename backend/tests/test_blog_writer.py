@@ -1,0 +1,119 @@
+"""The Blog Writer keeps the plan, takes finished drafts and publishes only on the owner's press."""
+import pytest
+from fastapi.testclient import TestClient
+
+import trafficlift_pro as server
+from backend import blog_writer, growth_api
+
+WORDS = "<p>" + "Plain helpful writing for a parent. " * 30 + "</p>"
+
+
+def draft(link, extra=""):
+    return {"title": "A Family Screen Time Agreement You Can Write in 20 Minutes", "slug": "family-screen-time-agreement",
+            "description": "A short family screen time agreement you can write tonight, with the five rules most families start with.",
+            "body": "<h2>Start here</h2>%s<p><a href=\"%s\">See it</a></p>%s" % (WORDS, link, extra)}
+
+
+@pytest.fixture
+def owner(monkeypatch, tmp_path):
+    monkeypatch.delenv("RENDER_SERVICE_ID", raising=False)
+    monkeypatch.delenv("TRAFFICLIFT_HOSTED_VIDEO", raising=False)
+    monkeypatch.delenv("TRAFFICLIFT_WEBSITE_KEY", raising=False)
+    monkeypatch.setenv("TRAFFICLIFT_FREE_VIDEO", "1")
+    monkeypatch.setattr(growth_api.studio, "storage", lambda: tmp_path)
+    return TestClient(server.app)
+
+
+class Site:
+    def __init__(self, status=201, link="https://keepitrealnow.com/family-screen-time-agreement/"):
+        self.status_code, self.link, self.calls = status, link, []
+
+    def __call__(self, url, **sent):
+        self.calls.append((url, sent))
+        return self
+
+    def json(self):
+        return {"id": 201, "link": self.link}
+
+
+def test_plan_starts_with_twelve_posts_and_the_first_already_live(owner):
+    data = owner.get("/api/v1/blog").json()
+    assert len(data["posts"]) == 12 and data["counts"] == {"published": 1, "ready": 0, "to write": 11}
+    assert data["posts"][0]["url"].endswith("/tell-school-child-bullied-group-chat/") and data["connected"] is False
+    assert all(post["link"].startswith("https://") for post in data["posts"])
+    assert owner.get("/blog").status_code == 200 and "Blog Writer" in owner.get("/").text
+
+
+def test_a_saved_draft_waits_for_the_owner(owner):
+    link = owner.get("/api/v1/blog").json()["posts"][1]["link"]
+    data = owner.post("/api/v1/blog/2/draft", json=draft(link)).json()
+    assert data["posts"][1]["status"] == "ready" and data["counts"]["ready"] == 1 and "body" not in data["posts"][1]
+    assert WORDS in owner.get("/api/v1/blog/2").json()["body"]
+    assert owner.post("/api/v1/blog/2/publish").status_code == 503          # no website key here
+
+
+def test_a_draft_must_link_to_its_product_carry_the_affiliate_line_and_hold_no_code(owner):
+    posts = owner.get("/api/v1/blog").json()["posts"]
+    assert owner.post("/api/v1/blog/2/draft", json=draft("https://example.com/other")).status_code == 422
+    amazon = posts[5]["link"]
+    assert "freezer" in posts[5]["product"].lower()
+    refused = owner.post("/api/v1/blog/6/draft", json=draft(amazon))
+    assert refused.status_code == 422 and "Amazon Associate" in refused.json()["detail"]
+    assert owner.post("/api/v1/blog/6/draft", json=draft(amazon, "<p>%s</p>" % blog_writer.AMAZON_LINE)).status_code == 200
+    assert owner.post("/api/v1/blog/12/draft", json=draft(posts[11]["link"])).status_code == 422       # Temu line missing
+    for code in ("<script>alert(1)</script>", "<p onclick=\"x()\">hi</p>", "<a href=\"javascript:x\">hi</a>"):
+        assert owner.post("/api/v1/blog/2/draft", json=draft(posts[1]["link"], code)).status_code == 422
+    assert owner.post("/api/v1/blog/1/draft", json=draft(posts[0]["link"])).status_code == 409        # already on the site
+    assert owner.post("/api/v1/blog/99/draft", json=draft(posts[0]["link"])).status_code == 404
+
+
+def test_publish_sends_the_post_once_and_records_where_it_went(owner, monkeypatch):
+    monkeypatch.setenv("TRAFFICLIFT_WEBSITE_KEY", "k" * 40)
+    site = Site()
+    monkeypatch.setattr(blog_writer.requests, "post", site)
+    assert owner.post("/api/v1/blog/3/publish").status_code == 409           # not written yet
+    link = owner.get("/api/v1/blog").json()["posts"][1]["link"]
+    owner.post("/api/v1/blog/2/draft", json={**draft(link), "image": 191})
+    data = owner.post("/api/v1/blog/2/publish").json()
+    assert data["posts"][1]["status"] == "published" and data["posts"][1]["url"] == site.link
+    url, sent = site.calls[0]
+    assert url == "https://keepitrealnow.com/wp-json/trafficlift/v1/posts" and sent["headers"] == {"X-TrafficLift-Key": "k" * 40}
+    assert sent["json"]["slug"] == "family-screen-time-agreement" and sent["json"]["image"] == 191
+    assert owner.post("/api/v1/blog/2/publish").status_code == 409 and len(site.calls) == 1
+
+
+@pytest.mark.parametrize("status,link,expected", [
+    (404, "", 502), (409, "", 409), (500, "", 502), (201, "https://elsewhere.example/post/", 502)])
+def test_a_failed_publish_changes_nothing(owner, monkeypatch, status, link, expected):
+    monkeypatch.setenv("TRAFFICLIFT_WEBSITE_KEY", "k" * 40)
+    monkeypatch.setattr(blog_writer.requests, "post", Site(status, link))
+    owner.post("/api/v1/blog/2/draft", json=draft(owner.get("/api/v1/blog").json()["posts"][1]["link"]))
+    assert owner.post("/api/v1/blog/2/publish").status_code == expected
+    assert owner.get("/api/v1/blog").json()["posts"][1]["status"] == "ready"
+
+
+def test_new_topics_join_the_end_of_the_plan_and_the_daily_report_counts_them(owner):
+    topic = {"question": "What is a good first chore chart for kids?", "title": "A First Chore Chart Kids Will Actually Use",
+             "product": "The Junior CEO Launch Kit", "link": blog_writer.JUNIOR}
+    data = owner.post("/api/v1/blog/topics", json=topic).json()
+    assert data["posts"][-1]["n"] == 13 and data["posts"][-1]["status"] == "to write"
+    assert owner.post("/api/v1/blog/topics", json={**topic, "link": "http://plain.example/x"}).status_code == 422
+    owner.post("/api/v1/blog/2/draft", json=draft(data["posts"][1]["link"]))
+    lines = blog_writer.report_lines()
+    assert lines[0] == "- 1 on the site, 1 ready for your OK, 11 still to write" and lines[1].startswith("- READY TO PUBLISH: ")
+    from backend import daily_report
+    assert "BLOG keepitrealnow.com" in daily_report.build(refresh=False)
+
+
+def test_blog_writer_is_owner_only_on_the_hosted_site(monkeypatch, tmp_path):
+    monkeypatch.setenv("TRAFFICLIFT_HOSTED_VIDEO", "1")
+    monkeypatch.setenv("TRAFFICLIFT_HOSTED_VIDEO_ACCESS_TOKEN", "s" * 40)
+    monkeypatch.setattr(growth_api.studio, "storage", lambda: tmp_path)
+    client = TestClient(server.app, base_url="https://trafficlift-pro.onrender.com")
+    assert client.get("/blog").status_code == 200
+    assert client.get("/api/v1/blog").status_code == 401 and client.get("/api/v1/blog/1").status_code == 401
+    assert client.post("/api/v1/blog/2/draft", json=draft("https://payhip.com/b/JZYSr")).status_code == 401
+    assert client.post("/api/v1/blog/2/publish").status_code == 401
+    topic = {"question": "What is a good first chore chart for kids?", "title": "A First Chore Chart Kids Will Actually Use",
+             "product": "The Junior CEO Launch Kit", "link": blog_writer.JUNIOR}
+    assert client.post("/api/v1/blog/topics", json=topic).status_code == 401
