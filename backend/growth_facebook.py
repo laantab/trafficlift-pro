@@ -43,7 +43,8 @@ def post(day, video):
     if not row or row["day"] != day or not verified(folder, "video"):
         raise HTTPException(409, "This day has no checked video yet. Make the video first.")
     item = growth.stock_entry(day) or growth.entry(day)
-    description = item["caption"] + "\n\n" + " ".join(item["hashtags"]) + "\n\n" + growth.SHOP_URL
+    description = (item["caption"] + growth.link_note(day) + "\n\n" + " ".join(item["hashtags"])
+                   + "\n\n" + growth.SHOP_URL)
     facebook_publisher.queue("growth", video, item["topic"], description, folder / "video.mp4")
     with closing(database()) as db, db:
         db.execute("INSERT OR IGNORE INTO reels VALUES (?,?,?)", (day, video, datetime.datetime.now().isoformat()))

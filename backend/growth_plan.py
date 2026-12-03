@@ -13,6 +13,14 @@ SHOP_URL = "https://keepitrealnow.com/shop/"
 START_FOLLOWERS = 55
 GOAL_FOLLOWERS = 1000
 DAYS = 30
+# Days whose tip has a product link of the owner's. Shown under the caption with the disclosure.
+LINKS = {6: "https://link.amazon/B02zYnAbH", 9: "https://link.amazon/B00xkZkHo"}
+DISCLOSURE = "As an Amazon Associate I earn from qualifying purchases."
+
+
+def link_note(day):
+    """The day's product link with its disclosure, or an empty string."""
+    return "\n\n" + LINKS[day] + "\n" + DISCLOSURE if day in LINKS else ""
 
 CATEGORIES = {
     "gadgets": "Amazing gadgets and product discoveries",
@@ -91,20 +99,20 @@ _PLAN = [
    ("It's my time to unwind, and it's short enough that I actually do it.", "You walking down your street, filmed from the side or in selfie view.", "Short enough to keep"),
    ("What's your after-dinner habit? Follow 4your Good Health for more simple ones.", "Back at your door, a quick wave to the camera.", "Your habit?")],
   "My after-dinner habit: shoes on, ten minutes outside.", ["#healthyhabits", "#walking", "#eveningroutine", "#wellness"]),
- (9, "money", "comparison", "Read the unit price, not the big price",
+ (9, "gadgets", "demo", "Handheld vacuum sealer for the freezer",
+  "Freezer burn ruined another pack of chicken.", "Freezer burn?", ["sealer", "freezer"],
+  [("Freezer burn ruined another pack of chicken.", "A frosty, freezer-burned pack of food from your freezer.", "Freezer burn?"),
+   ("So I tried this handheld vacuum sealer.", "Hold the sealer up, then set it on the valve of the bag.", "Handheld sealer"),
+   ("It pulls the air out of the bag in a few seconds.", "One take of the bag shrinking tight around the food.", "Air out"),
+   ("Save this for your next freezer day, and follow 4your Good Health for more kitchen finds.", "The sealed bags stacked flat in the freezer.", "Save for later")],
+  "A handheld vacuum sealer pulling the air out of a freezer bag.", ["#kitchengadgets", "#vacuumsealer", "#mealprep", "#productfinds"]),
+ (10, "money", "comparison", "Read the unit price, not the big price",
   "The bigger box is not always the better deal.", "Which is cheaper?", ["unit price", "shelf"],
   [("The bigger box is not always the better deal.", "Two sizes of the same product on a store shelf or your counter.", "Which is cheaper?"),
    ("Look for the small unit price on the shelf tag.", "Point to the unit price on each shelf tag, or show both receipts.", "Find the unit price"),
    ("Compare those two numbers. The lower one is the better buy.", "Close-up of both unit prices side by side.", "Lower number wins"),
    ("Share this with whoever does your shopping, and follow 4your Good Health for more money savers.", "You putting the better buy in the cart.", "Share with your shopper")],
   "Check the unit price on the shelf tag before you pick a size.", ["#moneysavingtips", "#groceryshopping", "#budgeting", "#savemoney"]),
- (10, "gadgets", "demo", "Handheld milk frother",
-  "Coffee-shop foam, made at my kitchen counter.", "Foam at home", ["frother", "milk"],
-  [("Coffee-shop foam, made at my kitchen counter.", "A plain cup of coffee beside a small cup of milk.", "Foam at home"),
-   ("This is a handheld milk frother.", "Hold the frother up, then lower it into the milk.", "Handheld frother"),
-   ("A few seconds in warm milk, and it's foam.", "The milk rising into foam in one continuous shot.", "A few seconds"),
-   ("Follow 4your Good Health for more little gadgets that make mornings better.", "Pour the foam onto the coffee.", "Follow for more")],
-  "A handheld milk frother turning warm milk into foam.", ["#coffeetok", "#kitchengadgets", "#milkfrother", "#productfinds"]),
  (11, "kitchen", "before_after", "Steam-clean the microwave with lemon water",
   "My microwave looked like this.", "Messy microwave", ["microwave", "lemon"],
   [("My microwave looked like this.", "Inside of the splattered microwave.", "Messy microwave"),
@@ -312,20 +320,20 @@ _STOCK = {
       "What's your after-dinner habit? Follow 4your Good Health for more simple ones."],
      ["family dinner table", "tying shoes", "walking evening neighborhood", "sunset walk"],
      "An easy after-dinner habit: shoes on, ten minutes outside."),
- 9: ("Which is cheaper?",
-     ["The bigger box is not always the better deal.",
-      "Look for the small unit price on the shelf tag.",
-      "Compare those two numbers. The lower one is the better buy.",
-      "Share this with whoever does your shopping, and follow 4your Good Health for more money savers."],
-     ["grocery store shelf", "supermarket price tag", "woman shopping supermarket", "grocery shopping cart"],
-     "Check the unit price on the shelf tag before you pick a size."),
- 10: ("Foam at home",
-      ["Coffee-shop foam at your own kitchen counter?",
-       "A handheld milk frother is a small battery whisk.",
-       "Hold the frother in warm milk for a few seconds to whip up foam.",
-       "Follow 4your Good Health for more little gadgets that make mornings better."],
-      ["milk frother", "frothing milk", "latte foam coffee", "morning coffee kitchen"],
-      "A handheld milk frother turns warm milk into foam."),
+ 9: ("Freezer burn?",
+     ["Freezer burn starts with air left in the bag.",
+      "A handheld vacuum sealer pulls that air out through a valve on the bag.",
+      "The bag shrinks tight around the food, and the bags can be washed and used again.",
+      "Save this for your next freezer day, and follow 4your Good Health for more kitchen finds."],
+     ["frozen food freezer", "vacuum sealer food", "vacuum sealed food bag", "meal prep containers kitchen"],
+     "A handheld vacuum sealer pulls the air out of a freezer bag before it goes in the freezer."),
+ 10: ("Which is cheaper?",
+      ["The bigger box is not always the better deal.",
+       "Look for the small unit price on the shelf tag.",
+       "Compare those two numbers. The lower one is the better buy.",
+       "Share this with whoever does your shopping, and follow 4your Good Health for more money savers."],
+      ["grocery store shelf", "supermarket price tag", "woman shopping supermarket", "grocery shopping cart"],
+      "Check the unit price on the shelf tag before you pick a size."),
  11: ("Messy microwave",
       ["Messy microwave? Let steam do the scrubbing.",
        "Heat a bowl of water with lemon slices for a few minutes.",
@@ -448,9 +456,9 @@ _STOCK = {
  30: ("Three to revisit",
       ["Thirty days of finds. Here are three gadgets worth a second look.",
        "The jar opener, for lids that will not budge.",
-       "The milk frother, for foam at home.",
+       "The handheld vacuum sealer, for food headed to the freezer.",
        "And the motion-sensor night light. Which should come next? Tell me, and follow 4your Good Health."],
-      ["kitchen gadgets", "opening jar", "latte foam coffee", "night light hallway"],
+      ["kitchen gadgets", "opening jar", "vacuum sealed food bag", "night light hallway"],
       "Three finds from the last 30 days worth a second look."),
 }
 
