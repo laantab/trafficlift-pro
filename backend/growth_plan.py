@@ -13,8 +13,20 @@ SHOP_URL = "https://keepitrealnow.com/shop/"
 START_FOLLOWERS = 55
 GOAL_FOLLOWERS = 1000
 DAYS = 30
-# Days whose tip has a product link of the owner's. Shown under the caption with the disclosure.
-LINKS = {6: "https://link.amazon/B02zYnAbH", 9: "https://link.amazon/B00xkZkHo"}
+# Every day carries one Amazon link of the owner's, shown under the caption with the
+# disclosure: the product in the tip, or one of his own books on the days with no product.
+_TAG = "keepitreal039-20"
+_ASINS = {
+    1: "B019R5TSYW", 2: "B019Z2IJX8", 3: "B09FPXGLGF", 4: "B09XH28D27", 5: "B0HPQFZJQD",
+    7: "B0113UZJE2", 8: "B0HSXSDDPH", 10: "B08DRS8MNF", 11: "B08L73PXG6", 12: "B0764HS4SL",
+    13: "B0BY1PBQRD", 14: "B0HQ84DS7S", 15: "B0C7TNXZQS", 16: "B08PCGXKK9", 17: "B0CNVCQZG1",
+    18: "B0CHZ69ZFN", 19: "B081CHLF46", 20: "B07Y9W3PBT", 21: "B01NAQD0KD", 22: "B0HSXSDDPH",
+    23: "B07CYNY4F6", 24: "B0HSXSDDPH", 25: "B0F483Q8BT", 26: "B08ZK5WDWN", 27: "B09TQY66NH",
+    28: "B019R5TSYW", 29: "B00065X222",
+}
+LINKS = {day: "https://www.amazon.com/dp/%s?tag=%s" % (asin, _TAG) for day, asin in _ASINS.items()}
+LINKS.update({6: "https://link.amazon/B02zYnAbH", 9: "https://link.amazon/B00xkZkHo",
+              30: "https://link.amazon/B00xkZkHo"})
 DISCLOSURE = "As an Amazon Associate I earn from qualifying purchases."
 
 

@@ -325,3 +325,12 @@ def test_plan_day_follows_the_owners_clock_not_the_servers(monkeypatch):
     assert growth_api.today() == datetime.date(2026, 11, 26)          # 5:30 PM Pacific is still the 26th
     monkeypatch.setenv("TRAFFICLIFT_TIMEZONE", "UTC")
     assert growth_api.today() == datetime.date(2026, 11, 27)
+
+
+def test_every_day_carries_an_amazon_link_with_the_disclosure():
+    assert sorted(growth.LINKS) == list(range(1, 31))
+    for day, link in growth.LINKS.items():
+        assert link.startswith(("https://www.amazon.com/dp/", "https://link.amazon/")), (day, link)
+        assert "tag=keepitreal039-20" in link or link.startswith("https://link.amazon/")
+        note = growth.link_note(day)
+        assert link in note and growth.DISCLOSURE in note
