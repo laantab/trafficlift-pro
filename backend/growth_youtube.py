@@ -87,7 +87,7 @@ def catch_up():
         with closing(database()) as db, db:
             if growth_api.setting(db, "youtube_auto") != "1" or not growth_api.setting(db, "start"):
                 return
-            _, day = growth_api.campaign_day(db)
+            day = growth_api.todays_day(db)
             if db.execute("SELECT 1 FROM shorts WHERE day=?", (day,)).fetchone():
                 return
             row = db.execute("SELECT id FROM videos WHERE day=? AND status='ready' ORDER BY made DESC", (day,)).fetchone()

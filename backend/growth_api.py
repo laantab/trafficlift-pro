@@ -118,6 +118,13 @@ class Post(BaseModel):
     follower_change: Optional[int] = Field(default=None, ge=-100000, le=10_000_000)
 
 
+def todays_day(db):
+    """The plan day to make and post today: the scoreboard's choice, or the calendar's when it is off."""
+    from backend import scoreboard
+    _, calendar = campaign_day(db)
+    return scoreboard.pick(db, calendar, today().isoformat())
+
+
 @router.get("/growth")
 def page():
     return FileResponse(Path(__file__).resolve().parents[1] / "static" / "growth.html",
@@ -125,7 +132,8 @@ def page():
 
 
 def overview(db):
-    start, day = campaign_day(db)
+    start, calendar = campaign_day(db)
+    day = todays_day(db)
     posts = [dict(row) for row in db.execute("SELECT * FROM posts ORDER BY posted DESC, id DESC")]
     followers = setting(db, "followers")
     followers = int(followers) if followers is not None else None
@@ -141,12 +149,12 @@ def overview(db):
         plan.append({**item, "checks": checks, "ready": all(c["ok"] for c in checks), "stock": bool(stock),
                      "posted": item["day"] in logged, "video": made.get(item["day"])})
     return {"account": growth.ACCOUNT, "stock_ready": stock_media.configured(), "handle": growth.HANDLE, "profile": growth.PROFILE,
-            "start": start, "day": day, "days": growth.DAYS,
+            "start": start, "day": day, "calendar_day": calendar, "days": growth.DAYS,
             "start_followers": growth.START_FOLLOWERS, "goal": growth.GOAL_FOLLOWERS,
             "categories": growth.CATEGORIES,
             "formats": {key: {"name": name, "how": how} for key, (name, how) in growth.FORMATS.items()},
             "plan": plan, "posts": posts,
-            "advice": growth.advice(posts, followers, day)}
+            "advice": growth.advice(posts, followers, calendar)}
 
 
 @router.get("/api/v1/growth")
@@ -326,7 +334,7 @@ def make_todays_video():
     with closing(database()) as db, db:
         if not setting(db, "start"):
             return
-        _, day = campaign_day(db)
+        day = todays_day(db)
         tried = db.execute("SELECT 1 FROM videos WHERE day=? AND made>=?",
                            (day, today().isoformat())).fetchone() or \
             db.execute("SELECT 1 FROM videos WHERE day=? AND status='ready'", (day,)).fetchone()
@@ -348,9 +356,10 @@ def run():
             make_todays_video()
         except Exception:
             log.exception("Daily stock video check failed")
-        from backend import growth_facebook, growth_youtube
+        from backend import growth_facebook, growth_youtube, scoreboard
         growth_youtube.catch_up()
         growth_facebook.catch_up()
+        scoreboard.refresh()
 
 
 @router.on_event("startup")

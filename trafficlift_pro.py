@@ -856,6 +856,9 @@ from backend.growth_api import router as growth_router
 app.include_router(growth_router)
 from backend.growth_youtube import router as growth_youtube_router
 app.include_router(growth_youtube_router)
+# Scoreboard: reads results, chooses the next tip video, asks the owner about larger changes.
+from backend.scoreboard import router as scoreboard_router
+app.include_router(scoreboard_router)
 from backend.growth_facebook import router as growth_facebook_router
 app.include_router(growth_facebook_router)
 from backend.facebook_publisher import router as facebook_publisher_router

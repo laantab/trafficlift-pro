@@ -98,6 +98,11 @@ def trial_lines():
     return [f"- {sum(1 for r in rows if r['used'])} used of {len(rows)} made"] if rows else []
 
 
+def scoreboard_lines():
+    from backend import scoreboard
+    return scoreboard.report_lines()
+
+
 def build(refresh=True, now=None):
     if refresh:
         try:
@@ -107,7 +112,7 @@ def build(refresh=True, now=None):
     now = now or datetime.now(timezone.utc)
     sections = [("POSTS (most viewed first)", post_lines), ("AUTOPILOT", autopilot_lines),
                 ("FACEBOOK REELS BY STATUS", facebook_lines), ("WEBSITE keepitrealnow.com", website_lines),
-                ("NEWSPAPER FREE-TRIAL LINKS", trial_lines)]
+                ("NEWSPAPER FREE-TRIAL LINKS", trial_lines), ("SCOREBOARD", scoreboard_lines)]
     text = ["TrafficLift daily report", "Made " + now.strftime("%Y-%m-%d %H:%M UTC"), ""]
     for title, lines in sections:
         try:

@@ -1,0 +1,82 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Scoreboard · TrafficLift Pro</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f6f4ec;color:#1c302c;font:17px/1.55 system-ui,sans-serif}
+main{max-width:760px;margin:auto;padding:24px}header{border-bottom:1px solid #bac4bc;padding-bottom:14px}
+h1{font:38px Georgia,serif;margin:22px 0 6px}h2{font:26px Georgia,serif;margin:34px 0 8px}
+a{color:#14513f}button{font:inherit;padding:10px 18px;border:1px solid #91a69b;border-radius:8px;background:#14513f;color:white;cursor:pointer;margin:6px 8px 0 0}
+button.plain{background:white;color:#14513f}
+.card{background:white;border:1px solid #cfd8d0;border-radius:14px;padding:18px;margin:14px 0}
+.ask{border:2px solid #d9a93b}.muted{color:#566a63;font-size:15px}.no{color:#9a2b1c;font-weight:600}.ok{color:#14613f}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}.big{font:30px Georgia,serif;display:block}
+.bar{height:12px;border-radius:6px;background:#dfe6df;overflow:hidden;margin:4px 0 12px}.bar i{display:block;height:100%;background:#d9a93b}
+.row{display:flex;justify-content:space-between;gap:12px}ol,ul{padding-left:22px;margin:8px 0}li{margin:6px 0}[hidden]{display:none!important}
+</style>
+<main>
+<header><a href="/">TrafficLift Pro</a> · <a href="/owner">Owner Studio</a> · <a href="/growth">Daily Plan</a> · <a href="/analytics">Ad Analytics</a></header>
+<h1>Scoreboard</h1>
+<p class="muted">What is working, what it changed by itself, and what needs your yes or no.</p>
+<p id="message" role="status" class="no"></p>
+<div id="app" hidden>
+<h2 id="askTitle" hidden>Needs your yes or no</h2>
+<div id="asks"></div>
+
+<h2>The numbers</h2>
+<div class="grid" id="numbers"></div>
+
+<h2>What kind of tip gets watched</h2>
+<p class="muted">Average views for each kind of tip video. Videos from the last two days are left out until people have had time to see them.</p>
+<div class="card" id="kinds"></div>
+
+<h2>What gets made next</h2>
+<p class="muted" id="autoText"></p>
+<div class="card"><ol id="queue"></ol><button class="plain" id="toggle" type="button"></button></div>
+
+<h2>Each video</h2>
+<div class="card" id="videos"></div>
+
+<h2>What it changed</h2>
+<div class="card"><ul id="log"></ul></div>
+<div id="answeredBox" hidden><h2>Your answers</h2><div class="card"><ul id="answered"></ul></div></div>
+</div>
+</main>
+<script>
+const el=id=>document.getElementById(id);
+const text=(tag,value,cls)=>{const node=document.createElement(tag);node.textContent=value;if(cls)node.className=cls;return node};
+function say(value,bad=true){el('message').textContent=value||'';el('message').className=bad?'no':'ok'}
+async function api(path,body){
+ const response=await fetch(path,{cache:'no-store',credentials:'same-origin',method:body?'POST':'GET',headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined});
+ const data=await response.json().catch(()=>({}));
+ if(response.status===401)throw Error('Open the Daily Plan page and enter your owner code, then come back here.');
+ if(!response.ok)throw Error(typeof data.detail==='string'?data.detail:'That did not work. Please try again.');
+ return data;
+}
+const names={amazon:'Amazon',youtube:'YouTube',pinterest:'Pinterest',stripe:'Card payments',payhip:'Payhip',tiktok:'TikTok'};
+function bars(target,rows,label,value){
+ const max=Math.max(1,...rows.map(value));
+ target.replaceChildren(...(rows.length?rows.flatMap(r=>{const top=document.createElement('div');top.className='row';top.append(text('span',label(r)),text('strong',value(r).toLocaleString()));
+  const bar=document.createElement('div');bar.className='bar';const fill=document.createElement('i');fill.style.width=(100*value(r)/max)+'%';bar.append(fill);return [top,bar]}):[text('p','No view counts yet.','muted')]));
+}
+function render(d){
+ el('app').hidden=false;
+ el('askTitle').hidden=!d.questions.length;
+ el('asks').replaceChildren(...d.questions.map(q=>{const card=document.createElement('section');card.className='card ask';
+  card.append(text('strong',q.title),text('p',q.detail));
+  for(const [word,cls] of [['yes',''],['no','plain']]){const b=text('button',word==='yes'?'Yes':'No',cls);b.type='button';
+   b.onclick=async()=>{try{render(await api('/api/v1/scoreboard/questions/'+q.id,{answer:word}));say('Answer saved.',false)}catch(x){say(x.message)}};card.append(b)}
+  return card}));
+ const tiles=[['Views on tip videos',d.views],...d.signals.map(s=>[(names[s.source]||s.source)+' '+s.metric.replace(/_/g,' '),s.value,s.date])];
+ el('numbers').replaceChildren(...tiles.map(([label,value,date])=>{const card=document.createElement('div');card.className='card';card.style.margin='0';
+  card.append(text('span',Number(value).toLocaleString(),'big'),text('span',label+(date?' · '+date:''),'muted'));return card}));
+ bars(el('kinds'),d.categories,r=>r.name+' ('+r.videos+')',r=>r.average);
+ bars(el('videos'),d.videos,r=>r.topic,r=>r.views);
+ el('autoText').textContent=d.auto?'The scoreboard picks the next video by what is getting watched. Every fourth pick is a test of a kind with few videos.':'Automatic choice is off. Videos follow the plan\'s own order.';
+ el('queue').replaceChildren(...(d.queue.length?d.queue.map(q=>{const li=text('li',q.topic+' ');li.append(text('span','· '+q.reason,'muted'));return li}):[text('li','Every tip in the plan has been posted.')]));
+ el('toggle').textContent=d.auto?'Turn automatic choice off':'Turn automatic choice on';
+ el('toggle').onclick=async()=>{try{render(await api('/api/v1/scoreboard/settings',{auto:!d.auto}))}catch(x){say(x.message)}};
+ el('log').replaceChildren(...(d.decisions.length?d.decisions.map(r=>text('li',r.made+' · '+r.text)):[text('li','Nothing changed yet.','muted')]));
+ el('answeredBox').hidden=!d.answered.length;
+ el('answered').replaceChildren(...d.answered.map(r=>text('li',r.answered+' · '+r.answer.toUpperCase()+' · '+r.title)));
+}
+(async()=>{await fetch('/api/v1/owner-device/enter',{method:'POST',credentials:'same-origin',cache:'no-store'}).catch(()=>{});render(await api('/api/v1/scoreboard'))})().catch(e=>say(e.message));
+</script>
