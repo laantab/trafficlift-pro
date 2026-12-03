@@ -14,6 +14,8 @@ import requests
 log = logging.getLogger(__name__)
 HOSTS = ("pexels.com", "pixabay.com", "vimeo.com", "vimeocdn.com", "akamaized.net")
 MAX_BYTES = 60 * 1024 * 1024
+# A scene may also be one of the owner's own pictures from his website's media library.
+OWN_IMAGES = "https://keepitrealnow.com/wp-content/uploads/"
 TIMEOUT = 20
 
 
@@ -169,10 +171,29 @@ def download(item, target):
     raise ValueError("Stock clip moved too many times.")
 
 
+def own_image(url, target):
+    """Save one picture from the owner's own website. No redirects, pictures only."""
+    if not url.startswith(OWN_IMAGES) or not re.fullmatch(r"[A-Za-z0-9/_.\-]+\.(jpe?g|png)", url[len(OWN_IMAGES):]) \
+            or ".." in url:
+        raise LookupError("That picture is not in the website's media library.")
+    response = requests.get(url, timeout=TIMEOUT, allow_redirects=False, stream=True)
+    if response.status_code != 200 or not response.headers.get("content-type", "").startswith("image/"):
+        raise LookupError("The website picture could not be read.")
+    data = response.raw.read(8 * 1024 * 1024 + 1, decode_content=True)
+    if not 2048 <= len(data) <= 8 * 1024 * 1024:
+        raise LookupError("The website picture is too small or too large.")
+    target.write_bytes(data)
+    return target
+
+
 def collect(queries, folder):
     """One clip or photo per scene, never the same one twice. Returns files and credits."""
     used, files, credits = set(), [], []
     for index, query in enumerate(queries):
+        if query.startswith("https://"):
+            files.append(own_image(query, folder / ("stock%d.jpg" % index)))
+            credits.append({"scene": index + 1, "kind": "photo", "source": "Your website", "creator": "", "page": query})
+            continue
         chosen = None
         for item in candidates(query):
             if item["id"] in used:

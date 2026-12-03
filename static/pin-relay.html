@@ -1,0 +1,23 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex"><title>Sending video · TrafficLift Pro</title>
+<body style="font:18px/1.5 system-ui,sans-serif;margin:40px;color:#1c302c;background:#f6f4ec">
+<h1 style="font:30px Georgia,serif">Sending your video to Pinterest</h1>
+<p id="message" role="status">Getting the video…</p>
+<script>
+// Opened by the Pinterest "Create Pin" tab. Reads one finished video as the signed-in owner and
+// hands it to that tab only. It never sends anywhere but pinterest.com.
+(async () => {
+  const say = text => { document.getElementById('message').textContent = text };
+  const id = new URLSearchParams(location.search).get('video') || '';
+  if (!/^[0-9a-f]{32}$/.test(id)) return say('This link is missing its video.');
+  if (!window.opener) return say('Open this from the Pinterest Create Pin tab.');
+  try {
+    const response = await fetch('/api/v1/growth/videos/' + id + '/video', { credentials: 'same-origin', cache: 'no-store' });
+    if (response.status === 401) return say('Unlock the owner area in TrafficLift first, then try again.');
+    if (!response.ok) return say('That video is not ready.');
+    const bytes = await response.arrayBuffer();
+    window.opener.postMessage({ trafficliftVideo: bytes, name: 'trafficlift-' + id.slice(0, 8) + '.mp4' }, 'https://www.pinterest.com', [bytes]);
+    say('Sent. You can close this tab.');
+  } catch (problem) { say('The video could not be sent. Please try again.'); }
+})();
+</script>

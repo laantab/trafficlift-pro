@@ -101,6 +101,18 @@ class StockVideo(Check):
     request_id: uuid.UUID
 
 
+class CustomVideo(BaseModel):
+    """A one-off stock-footage video for one of the owner's own products."""
+    name: str = Field(min_length=2, max_length=44)
+    destination: str = Field(min_length=12, max_length=300, pattern=r"^https://[^\s<>\"']+$")
+    feature: str = Field(min_length=3, max_length=120)
+    cover_text: str = Field(default="", max_length=28)
+    # Four scenes: words to search free stock footage for, or a picture from the website's media library.
+    searches: list[str] = Field(min_length=4, max_length=4)
+    lines: list[str] = Field(min_length=4, max_length=4)
+    request_id: uuid.UUID
+
+
 class Post(BaseModel):
     posted: datetime.date
     day: Optional[int] = Field(default=None, ge=1, le=growth.DAYS)
@@ -279,7 +291,7 @@ def build_stock(job, product, queries, lines):
                 day = db.execute("SELECT day FROM videos WHERE id=?", (job,)).fetchone()
         finally:
             render_lock.release()
-        if status == "ready" and day:
+        if status == "ready" and day and day["day"] is not None:      # one-off videos never post by themselves
             from backend import growth_facebook, growth_youtube
             growth_youtube.after_video(day["day"], job)
             growth_facebook.after_video(day["day"], job)
@@ -325,6 +337,61 @@ def create_stock(payload: StockVideo, request: Request):
     """Render one free, narrated vertical video from free stock footage."""
     studio.video_guard(request)
     return start_stock(payload.day, payload.request_id.hex, payload.lines)
+
+
+@router.post("/api/v1/growth/custom-videos", status_code=202)
+def create_custom(payload: CustomVideo, request: Request):
+    """Render one free stock-footage video for a product. It is saved for the owner and posts nowhere."""
+    studio.video_guard(request)
+    if not stock_media.configured():
+        raise HTTPException(503, "Stock footage needs a Pexels or Pixabay key in the site settings.")
+    lines = [line.strip() for line in payload.lines]
+    searches = [search.strip() for search in payload.searches]
+    if any(not 4 <= len(line) <= 160 for line in lines) or any(not 3 <= len(search) <= 200 for search in searches):
+        raise HTTPException(422, "Each scene needs something to say and something to show.")
+    job = payload.request_id.hex
+    with closing(database()) as db, db:
+        if db.execute("SELECT 1 FROM videos WHERE id=?", (job,)).fetchone():
+            return {"id": job}
+        if db.execute("SELECT COUNT(*) FROM videos").fetchone()[0] >= MAX_VIDEOS:
+            raise HTTPException(409, "Video storage for this plan is full. Ask for older videos to be cleared.")
+    if not render_lock.acquire(False):
+        raise HTTPException(409, "Another video is rendering. Try again when it finishes.")
+    folder = root() / job
+    try:
+        folder.mkdir()
+        studio.reserve_hosted_render()
+        with closing(database()) as db, db:
+            db.execute("INSERT INTO videos VALUES (?,?,?,?,?)",
+                       (job, None, "rendering", json.dumps(lines), datetime.datetime.now().isoformat()))
+        product = {"name": payload.name, "destination": payload.destination, "feature": payload.feature,
+                   "prompt": "", "affiliate": False, "cover_text": payload.cover_text}
+        threading.Thread(target=build_stock, args=(job, product, searches, lines), daemon=True).start()
+    except Exception:
+        render_lock.release()
+        shutil.rmtree(folder, ignore_errors=True)
+        raise
+    return {"id": job}
+
+
+@router.get("/api/v1/growth/capacity")
+def capacity(request: Request):
+    """How many videos the site may still make today (the day turns over at midnight UTC)."""
+    studio.video_guard(request)
+    import sqlite3
+    import time
+    limit = min(20, max(1, int(os.getenv("TRAFFICLIFT_HOSTED_DAILY_LIMIT", "3"))))
+    used = 0
+    path = studio.storage() / "hosted_quota.sqlite3"
+    if path.is_file():
+        with closing(sqlite3.connect(path, timeout=5)) as db:
+            try:
+                row = db.execute("SELECT count FROM daily_renders WHERE day=?",
+                                 (time.strftime("%Y-%m-%d", time.gmtime()),)).fetchone()
+                used = row[0] if row else 0
+            except sqlite3.Error:
+                used = 0
+    return {"limit": limit, "used": used}
 
 
 def make_todays_video():
@@ -407,7 +474,9 @@ def download(job: uuid.UUID, request: Request, save: int = 0):
     state = status(job, request)
     if state["status"] != "ready":
         raise HTTPException(409, "This video is not ready. Make it again.")
-    name = f"4your-Good-Health-Day-{state['day']:02d}.mp4" if save else None
+    name = None
+    if save:
+        name = f"4your-Good-Health-Day-{state['day']:02d}.mp4" if state["day"] is not None else "product-video.mp4"
     return FileResponse(root() / job.hex / "video.mp4", media_type="video/mp4", filename=name,
                         headers={"Cache-Control": "private, no-store"})
 
