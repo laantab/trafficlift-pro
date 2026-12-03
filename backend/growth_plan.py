@@ -325,7 +325,7 @@ _STOCK = {
       "A handheld vacuum sealer pulls that air out through a valve on the bag.",
       "The bag shrinks tight around the food, and the bags can be washed and used again.",
       "Save this for your next freezer day, and follow 4your Good Health for more kitchen finds."],
-     ["frost ice", "packing food", "raw chicken", "refrigerator food"],
+     ["frost ice", "meal prep", "raw chicken", "refrigerator food"],
      "A handheld vacuum sealer pulls the air out of a freezer bag before it goes in the freezer."),
  10: ("Which is cheaper?",
       ["The bigger box is not always the better deal.",
