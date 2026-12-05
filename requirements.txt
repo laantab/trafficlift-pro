@@ -38,3 +38,6 @@ static-ffmpeg==3.0
 # Official fal.ai client for queued Wan generation and status URL routing.
 fal-client==1.0.3
 pypdfium2>=4.30,<6
+
+# Lays out the PDF Ideas guides (4.x works with the Pillow pinned above).
+reportlab>=4.2,<5

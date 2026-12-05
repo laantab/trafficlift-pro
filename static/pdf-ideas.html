@@ -1,0 +1,85 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PDF Ideas · TrafficLift Pro</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f6f4ec;color:#1c302c;font:17px/1.55 system-ui,sans-serif}
+main{max-width:760px;margin:auto;padding:24px}header{border-bottom:1px solid #bac4bc;padding-bottom:14px}
+h1{font:38px Georgia,serif;margin:22px 0 6px}h2{font:26px Georgia,serif;margin:34px 0 8px}
+a{color:#14513f}button,select,input{font:inherit;padding:10px 14px;border:1px solid #91a69b;border-radius:8px;margin:6px 8px 0 0}
+button{background:#14513f;color:white;cursor:pointer;padding:10px 18px}button.plain{background:white;color:#14513f}button:disabled{opacity:.55;cursor:default}
+select,input{background:white;color:inherit;max-width:100%}
+.card{background:white;border:1px solid #cfd8d0;border-radius:14px;padding:18px;margin:14px 0}
+.muted{color:#566a63;font-size:15px}.no{color:#9a2b1c;font-weight:600}.ok{color:#14613f}
+.score{float:right;font:700 22px Georgia,serif;border-radius:10px;padding:4px 12px;background:#e6e2d3;margin-left:12px}
+.score.high{background:#cfe6d6;color:#14513f}.score.mid{background:#f3dfa6}
+strong.title{display:block;font-size:19px;margin:2px 0 4px}.tag{display:inline-block;border-radius:999px;padding:1px 10px;font-size:14px;background:#f3dfa6}
+.tag.ready{background:#cfe6d6}[hidden]{display:none!important}
+</style>
+<main>
+<header><a href="/">TrafficLift Pro</a> · <a href="/owner">Owner Studio</a> · <a href="/growth">Daily Plan</a> · <a href="/blog">Blog Writer</a> · <a href="/scoreboard">Scoreboard</a></header>
+<h1>PDF Ideas</h1>
+<p class="muted">Find problems people are asking about online, save the good ones, and turn one into a PDF guide you can sell.</p>
+<p id="message" role="status" class="no"></p>
+<div id="app" hidden>
+<div class="card">
+<label for="topic"><strong>1. Pick a topic</strong></label><br>
+<select id="topic"></select>
+<input id="other" placeholder="Type your own topic" maxlength="60" hidden aria-label="Your own topic">
+<button id="go" type="button">Find ideas</button>
+<p class="muted">The score is an estimate of interest, from how many places are asking. It is not a promise of sales.</p>
+</div>
+<div id="ideasBox" hidden><h2>2. Ideas found</h2><div id="ideas"></div></div>
+<h2>3. Your saved ideas</h2>
+<div id="saved"></div>
+</div>
+</main>
+<script>
+const el=id=>document.getElementById(id);
+const text=(tag,value,cls)=>{const node=document.createElement(tag);node.textContent=value;if(cls)node.className=cls;return node};
+function say(value,bad=true){el('message').textContent=value||'';el('message').className=bad?'no':'ok'}
+async function api(path,body){
+ const post=body!==undefined;
+ const response=await fetch(path,{cache:'no-store',credentials:'same-origin',method:post?'POST':'GET',
+  headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined});
+ const data=await response.json().catch(()=>({}));
+ if(response.status===401)throw Error('Open the Daily Plan page and enter your owner code, then come back here.');
+ if(!response.ok)throw Error(typeof data.detail==='string'?data.detail:'That did not work. Please try again.');
+ return data;
+}
+function button(label,cls,work,busy){
+ const b=text('button',label,cls);b.type='button';
+ b.onclick=async()=>{b.disabled=true;b.textContent=busy;say('');try{await work()}catch(x){say(x.message);b.disabled=false;b.textContent=label}};
+ return b;
+}
+const act=(idea,what,done)=>async()=>{render(await api('/api/v1/pdf-ideas/'+idea.id+'/'+what,null));if(done)say(done,false)};
+function card(idea,writer){
+ const box=document.createElement('section');box.className='card';
+ box.append(text('span',idea.score,'score '+(idea.score>=75?'high':idea.score>=60?'mid':'')));
+ if(idea.status==='ready')box.append(text('span','Guide ready','tag ready'));
+ if(idea.status==='wanted')box.append(text('span','Waiting to be written','tag'));
+ box.append(text('strong',idea.title||idea.problem,'title'));
+ if(idea.title)box.append(text('p','Answers: '+idea.problem,'muted'));
+ const where=text('p','Asked on: ','muted');
+ idea.sources.forEach((source,i)=>{const a=text('a',source.site);a.href=source.url;a.target='_blank';a.rel='noopener';where.append(i?', ':'',a)});
+ box.append(where);
+ if(idea.status==='new')box.append(button('Save this idea','',act(idea,'save'),'Saving…'));
+ if(idea.status==='saved')box.append(button('Make the guide','',act(idea,'guide',writer?'The guide is ready.':'Marked. Tell Claude “write my saved guides” and it will appear here.'),writer?'Writing… this takes about a minute':'Marking…'));
+ if(idea.status==='ready'){const a=text('a','Download the PDF');a.href='/api/v1/pdf-ideas/'+idea.id+'/guide.pdf';box.append(a,document.createElement('br'))}
+ box.append(button(idea.status==='new'?'Skip':'Remove','plain',act(idea,'drop'),'Removing…'));
+ return box;
+}
+function render(d){
+ el('app').hidden=false;
+ if(!el('topic').options.length){[...d.topics,'Other'].forEach(name=>el('topic').append(new Option(name)))}
+ el('ideasBox').hidden=!d.ideas.length;el('ideas').replaceChildren(...d.ideas.map(idea=>card(idea,d.writer)));
+ el('saved').replaceChildren(...(d.saved.length?d.saved.map(idea=>card(idea,d.writer)):[text('p','Nothing saved yet. Find ideas above and save the ones you like.','muted')]));
+}
+el('topic').onchange=()=>{el('other').hidden=el('topic').value!=='Other'};
+el('go').onclick=async()=>{
+ const topic=(el('topic').value==='Other'?el('other').value:el('topic').value).trim();
+ if(topic.length<2){say('Type a topic first.');return}
+ el('go').disabled=true;el('go').textContent='Searching… about 20 seconds';say('');
+ try{render(await api('/api/v1/pdf-ideas/find',{topic}))}catch(x){say(x.message)}
+ el('go').disabled=false;el('go').textContent='Find ideas';
+};
+(async()=>{await fetch('/api/v1/owner-device/enter',{method:'POST',credentials:'same-origin',cache:'no-store'}).catch(()=>{});render(await api('/api/v1/pdf-ideas'))})().catch(e=>say(e.message));
+</script>
