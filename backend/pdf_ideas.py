@@ -1,12 +1,15 @@
 """Owner-only PDF Ideas: find problems people are asking about, keep a shortlist, make a PDF guide.
 
-Find ideas runs a few live web searches for a topic and keeps the real questions
-it finds, each with the pages that asked it. The interest score is worked out
-here from that evidence (how many pages and sites ask it, whether people ask it
-on forums, whether they sound stuck). It is an estimate of interest, never a
-sales forecast. A guide is plain writing saved as title, subtitle and sections;
-the PDF is laid out from it each time it is downloaded.
+Find ideas searches forums and the wider web (last year only) for a topic and
+keeps the real questions it finds, each with the pages that asked it. Every idea
+is then checked three ways: does Google offer it as a search suggestion, how
+many comments its Reddit thread has, and do similar guides already sell in
+shops. The interest score is worked out here from that evidence and each idea
+carries its proof in plain words. It is an estimate of interest, never a sales
+forecast. A guide is plain writing saved as title, subtitle and sections; the
+PDF is laid out from it each time it is downloaded.
 """
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 import datetime
 import io
@@ -18,6 +21,7 @@ from typing import Optional
 from urllib.parse import urlparse
 from xml.sax.saxutils import escape
 
+import requests
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field, ValidationError
@@ -28,9 +32,11 @@ from backend import photo_video_api as studio
 router = APIRouter()
 TOPICS = ["Parenting", "Health and wellness", "Money and budgeting", "Home and organizing", "Cooking and food",
           "Pets", "School and learning", "Relationships", "Small business", "Retirement"]
-SEARCHES = ["{} how do I get my reddit", "{} how do I stop my reddit", "{} what should I do when my quora",
-            "{} why does my reddit", "{} how do I help my quora", "{} is it normal reddit", "{} how to deal with",
-            "{} how can I advice forum"]
+FORUM_SEARCHES = ["{} how do I get my", "{} how do I stop my", "{} what should I do when my", "{} why does my",
+                  "{} how do I help my", "{} is it normal", "{} how can I"]
+OPEN_SEARCHES = ["{} how to deal with", "{} common problems how to fix", "{} biggest struggles how do I"]
+FORUM_SITES = ["reddit.com", "quora.com", "mumsnet.com", "stackexchange.com"]
+SHOPS = {"etsy.com": "Etsy", "amazon.com": "Amazon", "gumroad.com": "Gumroad", "payhip.com": "Payhip"}
 FORUMS = ("reddit.", "quora.", "facebook.", "mumsnet.", "stackexchange.", "forum")
 STUCK = re.compile(r"\b(struggl\w*|help|can't|cannot|won't|worried|stuck|stop|fix|overwhelm\w*|afraid|tired of|no idea)\b", re.I)
 # Only questions from someone who wants help with their own problem; "How many members does this group have?" is not one.
@@ -38,16 +44,21 @@ ASKS = re.compile(r"^(how (do|can|should|would) (i|you|we)|how to|what (should|d
                   r"why (does|is|do|are|won't|can't) (my|our)|should (i|we)|is it (normal|ok|okay|safe|bad)|"
                   r"can (i|we|my)|when should (i|we|my))\b", re.I)
 JUNK = re.compile(r"reddit|quora|youtube|\br/|forum|anyone|this (post|page|site)|click|subscribe|sign up|log ?in", re.I)
+# Questions from the wrong side of a topic: a child asking about their parents is not a parent's problem.
+WRONG_SIDE = {"parenting": re.compile(r"\b(my|your) (parents?|mom|mum|dad|mother|father)\b(?!-in-law)", re.I)}
 FILLER = set("a an and are be can do does for from get how i in is it my of on or should that the this to what when "
              "where which who why will with would you your".split())
 NOTE = "This guide shares general information. It is not medical, legal or financial advice."
 STATUSES = ("new", "saved", "wanted", "ready")
+BROWSER = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:128.0) Gecko/20100101 Firefox/128.0"}
 
 
 def database():
     db = growth_api.database()
     db.execute("""CREATE TABLE IF NOT EXISTS pdf_ideas (id INTEGER PRIMARY KEY AUTOINCREMENT, topic TEXT NOT NULL,
         problem TEXT NOT NULL, score INTEGER NOT NULL, sources TEXT NOT NULL, status TEXT NOT NULL, guide TEXT, made TEXT)""")
+    if "proof" not in {row["name"] for row in db.execute("PRAGMA table_info(pdf_ideas)")}:
+        db.execute("ALTER TABLE pdf_ideas ADD COLUMN proof TEXT")
     return db
 
 
@@ -71,43 +82,144 @@ def words(question):
     return {word[:-1] if len(word) > 3 and word.endswith("s") else word for word in found if word not in FILLER}
 
 
-def score(pages):
-    """An estimate of interest from the evidence alone, 40 to 95."""
+def alike(one, other):
+    return bool(one and other) and len(one & other) / len(one | other) >= 0.5
+
+
+def search_key():
+    return os.getenv("TAVILY_API_KEY", "").strip()
+
+
+def search(query, domains=None):
+    """Pages for a query as title, snippet, url. With the search key: last year only, kept to the given sites."""
+    if not search_key():
+        return live_research.research(query, max_results=8).research_sources
+    try:
+        sent = {"query": query, "max_results": 10, "search_depth": "basic", "time_range": "year"}
+        if domains:
+            sent["include_domains"] = list(domains)
+        reply = requests.post(live_research.TAVILY_ENDPOINT, headers={"Authorization": "Bearer " + search_key()},
+                              json=sent, timeout=(3, 12))
+        results = (reply.json().get("results") or []) if reply.status_code == 200 else []
+    except (requests.RequestException, ValueError, AttributeError):
+        return []
+    return [{"title": str(r.get("title") or "")[:200], "snippet": str(r.get("content") or "")[:1500],
+             "url": str(r.get("url") or "")} for r in results if isinstance(r, dict)]
+
+
+def google_suggestions(question):
+    """What Google offers people who start typing this question, or None when the check could not run."""
+    start = " ".join(re.sub(r"[^\w' ]", " ", question.lower()).split()[:6])
+    try:
+        reply = requests.get("https://suggestqueries.google.com/complete/search", headers=BROWSER, timeout=5,
+                             params={"client": "firefox", "hl": "en", "q": start})
+        return [str(item) for item in reply.json()[1]] if reply.status_code == 200 else None
+    except (requests.RequestException, ValueError, IndexError, TypeError):
+        return None
+
+
+def reddit_comments(url):
+    """How many comments a Reddit thread has, or None when Reddit would not say."""
+    thread = re.search(r"reddit\.com/(?:r/[^/]+/)?comments/([a-z0-9]+)", url)
+    if not thread:
+        return None
+    try:
+        reply = requests.get("https://www.reddit.com/comments/%s.json" % thread.group(1), headers=BROWSER, timeout=6,
+                             params={"limit": 1, "raw_json": 1})
+        return int(reply.json()[0]["data"]["children"][0]["data"]["num_comments"]) if reply.status_code == 200 else None
+    except (requests.RequestException, ValueError, LookupError, TypeError):
+        return None
+
+
+def shops_selling(group):
+    """Shops where a guide, printable or book on this problem is already listed. Needs the search key."""
+    if not search_key():
+        return []
+    found = []
+    for page in search(group["problem"].rstrip("?") + " guide printable ebook", SHOPS):
+        name = next((label for host, label in SHOPS.items() if site(page["url"]).endswith(host)), None)
+        if name and name not in found and len(words(page["title"]) & group["key"]) >= max(2, len(group["key"]) // 2):
+            found.append(name)
+    return found
+
+
+def judge(group):
+    """The interest score, 30 to 98, and the proof behind it in plain words."""
+    pages, proof = group["pages"], []
     sites = {site(page["url"]) for page in pages}
-    text = " ".join(page["text"] for page in pages)
-    points = 40 + 12 * min(len(pages) - 1, 3) + (8 if len(sites) > 1 else 0)
-    points += 10 if any(mark in name for name in sites for mark in FORUMS) else 0
-    points += 10 if STUCK.search(text) else 0
-    return min(points, 95)
+    points = 30 + (5 if len(sites) > 1 else 0)
+    if len(pages) > 1:
+        points += min(10 * (len(pages) - 1), 20)
+        proof.append("Asked in %d places" % len(pages))
+    if any(mark in name for name in sites for mark in FORUMS):
+        points += 10
+        proof.append("Asked on a forum")
+    if group.get("google"):
+        points += 20
+        proof.append("Google suggests it")
+    comments = group.get("comments") or 0
+    if comments >= 5:
+        points += 15 if comments >= 100 else 10 if comments >= 25 else 5
+        proof.append("%d comments on Reddit" % comments)
+    if group.get("shops"):
+        points += 15
+        proof.append("Similar guides sell on " + " and ".join(group["shops"]))
+    if STUCK.search(" ".join(page["text"] for page in pages)):
+        points += 5
+        proof.append("People sound stuck")
+    return min(points, 98), proof
 
 
 def find_ideas(topic):
-    """Search the web for the topic and group the same question asked in different places."""
-    groups = []
-    for search in SEARCHES:
-        for source in live_research.research(search.format(topic), max_results=8).research_sources:
-            url = str(source.get("url") or "")
-            if not url.startswith(("https://", "http://")):
-                continue
-            both = "%s\n%s" % (source.get("title") or "", source.get("snippet") or "")
-            for question in questions(both):
-                key = words(question)
-                group = next((g for g in groups if len(key & g["key"]) / len(key | g["key"]) >= 0.5), None)
-                if not group:
-                    group = {"problem": question, "key": key, "pages": []}
-                    groups.append(group)
-                if all(page["url"] != url for page in group["pages"]):
-                    group["pages"].append({"url": url, "text": both})
-    ideas = [{"problem": g["problem"], "score": score(g["pages"]),
-              "sources": [{"site": site(page["url"]), "url": page["url"]} for page in g["pages"][:5]]} for g in groups]
-    return sorted(ideas, key=lambda idea: -idea["score"])[:20]
+    """Search for the topic, group the same question asked in different places, then check and score each one.
+
+    Returns the ideas and which outside checks answered, so the page can say when one did not run.
+    """
+    wrong_side, groups = WRONG_SIDE.get(topic.lower()), []
+    jobs = [(text.format(topic), FORUM_SITES) for text in FORUM_SEARCHES] + [(text.format(topic), None) for text in OPEN_SEARCHES]
+    with ThreadPoolExecutor(8) as pool:
+        for pages in pool.map(lambda job: search(*job), jobs):
+            for source in pages:
+                url = str(source.get("url") or "")
+                if not url.startswith(("https://", "http://")):
+                    continue
+                both = "%s\n%s" % (source.get("title") or "", source.get("snippet") or "")
+                for question in questions(both):
+                    if wrong_side and wrong_side.search(question):
+                        continue
+                    key = words(question)
+                    group = next((g for g in groups if alike(key, g["key"])), None)
+                    if not group:
+                        group = {"problem": question, "key": key, "pages": []}
+                        groups.append(group)
+                    if all(page["url"] != url for page in group["pages"]):
+                        group["pages"].append({"url": url, "text": both})
+        groups = sorted(groups, key=lambda g: -judge(g)[0])[:20]
+        suggested = list(pool.map(lambda g: google_suggestions(g["problem"]), groups))
+        threads = [next((page["url"] for page in g["pages"] if "reddit.com" in page["url"]), "") for g in groups]
+        counted = list(pool.map(reddit_comments, threads))
+        for group, offers, comments in zip(groups, suggested, counted):
+            group["google"] = any(alike(group["key"], words(offer)) for offer in offers or [])
+            group["comments"] = comments
+        groups.sort(key=lambda g: -judge(g)[0])
+        for group, shops in zip(groups[:6], pool.map(shops_selling, groups[:6])):
+            group["shops"] = shops
+    checks = {"google": any(offers is not None for offers in suggested),
+              "reddit": not any(threads) or any(comments is not None for comments in counted),
+              "shops": bool(search_key())}
+    ideas = []
+    for group in groups:
+        points, proof = judge(group)
+        ideas.append({"problem": group["problem"], "score": points, "proof": proof,
+                      "sources": [{"site": site(page["url"]), "url": page["url"]} for page in group["pages"][:5]]})
+    return sorted(ideas, key=lambda idea: -idea["score"]), checks
 
 
 def overview(db):
     rows = []
-    for row in db.execute("SELECT id, topic, problem, score, sources, status, guide FROM pdf_ideas ORDER BY score DESC, id"):
+    for row in db.execute("SELECT id, topic, problem, score, sources, status, guide, proof FROM pdf_ideas ORDER BY score DESC, id"):
         idea = dict(row)
-        idea["sources"] = json.loads(idea["sources"])
+        idea["sources"], idea["proof"] = json.loads(idea["sources"]), json.loads(idea["proof"] or "[]")
         guide = idea.pop("guide")
         idea["title"] = json.loads(guide)["title"] if guide else None
         rows.append(idea)
@@ -220,7 +332,7 @@ def read(request: Request):
 def find_new(payload: Topic, request: Request):
     studio.video_guard(request)
     topic = payload.topic.strip()
-    ideas = find_ideas(topic)
+    ideas, checks = find_ideas(topic)
     if not ideas:
         raise HTTPException(502, "The web search found no clear questions for that topic. Try another topic or try again in a minute.")
     with closing(database()) as db, db:
@@ -228,10 +340,10 @@ def find_new(payload: Topic, request: Request):
         db.execute("DELETE FROM pdf_ideas WHERE status='new'")
         for idea in ideas:
             if idea["problem"].lower() not in kept:
-                db.execute("INSERT INTO pdf_ideas (topic, problem, score, sources, status, made) VALUES (?,?,?,?,'new',?)",
-                           (topic, idea["problem"], idea["score"], json.dumps(idea["sources"]),
+                db.execute("INSERT INTO pdf_ideas (topic, problem, score, sources, proof, status, made) VALUES (?,?,?,?,?,'new',?)",
+                           (topic, idea["problem"], idea["score"], json.dumps(idea["sources"]), json.dumps(idea["proof"]),
                             datetime.date.today().isoformat()))
-        return overview(db)
+        return dict(overview(db), checks=checks)
 
 
 @router.post("/api/v1/pdf-ideas/{idea_id}/save")
