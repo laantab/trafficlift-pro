@@ -77,9 +77,15 @@ def questions(text):
     return found
 
 
+def plain_words(question):
+    return [word for word in re.findall(r"[a-z']{3,}|\d+", question.lower()) if word not in FILLER]
+
+
 def words(question):
-    found = re.findall(r"[a-z']{3,}|\d+", question.lower())
-    return {word[:-1] if len(word) > 3 and word.endswith("s") else word for word in found if word not in FILLER}
+    """The question's key words with endings trimmed, so 'listening' and 'kids' match 'listen' and 'kid'."""
+    def trim(word):
+        return next((word[:-len(end)] for end in ("ing", "ed", "es", "s") if word.endswith(end) and len(word) - len(end) >= 3), word)
+    return {trim(word) for word in plain_words(question)}
 
 
 def alike(one, other):
@@ -136,9 +142,9 @@ def shops_selling(group):
     if not search_key():
         return []
     found = []
-    for page in search(group["problem"].rstrip("?") + " guide printable ebook", SHOPS):
+    for page in search(" ".join(plain_words(group["problem"])) + " printable guide", SHOPS):
         name = next((label for host, label in SHOPS.items() if site(page["url"]).endswith(host)), None)
-        if name and name not in found and len(words(page["title"]) & group["key"]) >= max(2, len(group["key"]) // 2):
+        if name and name not in found and len(words(page["title"]) & group["key"]) >= max(2, -(-len(group["key"]) * 2 // 5)):
             found.append(name)
     return found
 

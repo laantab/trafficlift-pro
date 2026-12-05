@@ -124,7 +124,7 @@ def test_google_reddit_and_shops_raise_the_score_and_are_shown_as_proof(owner, m
     def tavily(url, headers, json, timeout):
         asked.append(json)
         shop = "include_domains" in json and "etsy.com" in json["include_domains"]
-        rows = ([{"title": "Toddler Stay in Bed Night Routine Printable", "content": "", "url": "https://www.etsy.com/listing/1"},
+        rows = ([{"title": "Toddlers Staying in Bed Night Routine Printable", "content": "", "url": "https://www.etsy.com/listing/1"},
                  {"title": "Wedding planner", "content": "", "url": "https://www.etsy.com/listing/2"}] if shop else
                 [{"title": row["title"], "content": row["snippet"], "url": row["url"]} for row in PAGES])
         return type("Reply", (), {"status_code": 200, "json": lambda self: {"results": rows}})()
