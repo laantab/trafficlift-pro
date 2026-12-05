@@ -28,15 +28,16 @@ from backend import photo_video_api as studio
 router = APIRouter()
 TOPICS = ["Parenting", "Health and wellness", "Money and budgeting", "Home and organizing", "Cooking and food",
           "Pets", "School and learning", "Relationships", "Small business", "Retirement"]
-SEARCHES = ["{} how do I get my reddit", "{} how do I stop quora", "{} what should I do when reddit",
-            "{} why does my", "{} how to deal with"]
+SEARCHES = ["{} how do I get my reddit", "{} how do I stop my reddit", "{} what should I do when my quora",
+            "{} why does my reddit", "{} how do I help my quora", "{} is it normal reddit", "{} how to deal with",
+            "{} how can I advice forum"]
 FORUMS = ("reddit.", "quora.", "facebook.", "mumsnet.", "stackexchange.", "forum")
 STUCK = re.compile(r"\b(struggl\w*|help|can't|cannot|won't|worried|stuck|stop|fix|overwhelm\w*|afraid|tired of|no idea)\b", re.I)
 # Only questions from someone who wants help with their own problem; "How many members does this group have?" is not one.
 ASKS = re.compile(r"^(how (do|can|should|would) (i|you|we)|how to|what (should|do|can) (i|you|we)|"
                   r"why (does|is|do|are|won't|can't) (my|our)|should (i|we)|is it (normal|ok|okay|safe|bad)|"
                   r"can (i|we|my)|when should (i|we|my))\b", re.I)
-JUNK = re.compile(r"reddit|\br/|forum|anyone|this (post|page|site)|click|subscribe|sign up|log ?in", re.I)
+JUNK = re.compile(r"reddit|quora|youtube|\br/|forum|anyone|this (post|page|site)|click|subscribe|sign up|log ?in", re.I)
 FILLER = set("a an and are be can do does for from get how i in is it my of on or should that the this to what when "
              "where which who why will with would you your".split())
 NOTE = "This guide shares general information. It is not medical, legal or financial advice."
@@ -57,8 +58,8 @@ def site(url):
 def questions(text):
     """The questions inside a search result's title or snippet, tidied."""
     found = []
-    for piece in re.split(r"(?<=[.?!])\s+|\s[|:·–—-]\s|\n", text or ""):
-        piece = re.sub(r"^\W*(Q?\d{1,2}[.):]\s*)?", "", re.sub(r"\s+", " ", piece)).strip(" .\"'“”‘’*#>")
+    for piece in re.split(r"(?<=[.?!:])\s+|\s[|·–—-]\s|\n", text or ""):
+        piece = re.sub(r"^\W*(Q?\d{1,2}[.):]\s*)?", "", re.sub(r"\s+", " ", piece)).strip(" .:\"'“”‘’*#>")
         asked = piece.endswith("?") or piece.lower().startswith("how to ")
         if asked and 25 <= len(piece) <= 140 and ASKS.match(piece) and not JUNK.search(piece) and len(words(piece)) >= 3:
             found.append(piece[0].upper() + piece[1:])
@@ -66,7 +67,8 @@ def questions(text):
 
 
 def words(question):
-    return {word for word in re.findall(r"[a-z']{3,}", question.lower()) if word not in FILLER}
+    found = re.findall(r"[a-z']{3,}|\d+", question.lower())
+    return {word[:-1] if len(word) > 3 and word.endswith("s") else word for word in found if word not in FILLER}
 
 
 def score(pages):
@@ -90,7 +92,7 @@ def find_ideas(topic):
             both = "%s\n%s" % (source.get("title") or "", source.get("snippet") or "")
             for question in questions(both):
                 key = words(question)
-                group = next((g for g in groups if len(key & g["key"]) / len(key | g["key"]) >= 0.6), None)
+                group = next((g for g in groups if len(key & g["key"]) / len(key | g["key"]) >= 0.5), None)
                 if not group:
                     group = {"problem": question, "key": key, "pages": []}
                     groups.append(group)

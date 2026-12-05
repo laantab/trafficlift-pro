@@ -41,7 +41,7 @@ def owner(monkeypatch, tmp_path):
 def test_finds_real_questions_and_scores_them_from_the_evidence(owner):
     assert owner.get("/pdf-ideas").status_code == 200 and "PDF Ideas" in owner.get("/").text
     data = owner.post("/api/v1/pdf-ideas/find", json={"topic": "Parenting"}).json()
-    assert len(owner.searches) == 5 and all("Parenting" in query for query in owner.searches)
+    assert len(owner.searches) == 8 and all("Parenting" in query for query in owner.searches)
     top, other = data["ideas"]
     assert top["problem"] == "How do I get my toddler to stay in bed at night?"
     assert {source["site"] for source in top["sources"]} == {"reddit.com", "quora.com"}
@@ -98,7 +98,17 @@ def test_only_questions_from_people_who_want_help_are_kept():
     noise = ("- Who is r/Parenting for? - Is r/Parenting free to join? - How many members does r/Parenting have? "
              "Does anyone know? Where do I go to get help? How do I cope? What support is there? "
              "- Q9. Should kids take on parent roles with siblings? Is there anything in particular that you're struggling with right now? "
+             "How do I stop Quora from asking me to answer questions? How To Deal With A Stubborn Child: 5 Positive Parenting Tips "
              "How do I post on this forum? Q3. How do I get my 3 year old to listen without yelling? "
              "How to stop a toddler from hitting at daycare | Mumsnet")
-    assert pdf_ideas.questions(noise) == ["How do I get my 3 year old to listen without yelling?",
+    assert pdf_ideas.questions(noise) == ["How To Deal With A Stubborn Child", "How do I get my 3 year old to listen without yelling?",
                                           "How to stop a toddler from hitting at daycare"]
+
+
+def test_the_same_question_worded_a_little_differently_counts_once(owner, monkeypatch):
+    pages = [{"title": "How do I get my toddler to stay in bed at night?", "snippet": "", "url": "https://www.reddit.com/a"},
+             {"title": "How can I get my toddlers to stay in their bed?", "snippet": "", "url": "https://www.mumsnet.com/b"}]
+    monkeypatch.setattr(live_research, "research", lambda query, max_results=6:
+                        live_research.ResearchEnvelope("live", "now", "tavily", research_sources=pages))
+    ideas = owner.post("/api/v1/pdf-ideas/find", json={"topic": "Parenting"}).json()["ideas"]
+    assert len(ideas) == 1 and len(ideas[0]["sources"]) == 2
