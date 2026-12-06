@@ -12,7 +12,9 @@ select,input{background:white;color:inherit;max-width:100%}
 .score{float:right;font:700 22px Georgia,serif;border-radius:10px;padding:4px 12px;background:#e6e2d3;margin-left:12px}
 .score.high{background:#cfe6d6;color:#14513f}.score.mid{background:#f3dfa6}
 strong.title{display:block;font-size:19px;margin:2px 0 4px}.tag{display:inline-block;border-radius:999px;padding:1px 10px;font-size:14px;background:#f3dfa6}
-.tag.ready{background:#cfe6d6}[hidden]{display:none!important}
+.tag.ready{background:#cfe6d6}.tag.bad{background:#f2cfc8}
+.editor{border-top:1px solid #cfd8d0;margin-top:12px;padding-top:10px;font-size:15px}.editor ul{list-style:none;padding:0;margin:6px 0}
+.editor li{margin:3px 0}.editor h3{font:600 16px system-ui,sans-serif;margin:0 0 4px}[hidden]{display:none!important}
 </style>
 <main>
 <header><a href="/">TrafficLift Pro</a> · <a href="/owner">Owner Studio</a> · <a href="/growth">Daily Plan</a> · <a href="/blog">Blog Writer</a> · <a href="/scoreboard">Scoreboard</a></header>
@@ -55,7 +57,11 @@ const act=(idea,what,done)=>async()=>{render(await api('/api/v1/pdf-ideas/'+idea
 function card(idea,writer){
  const box=document.createElement('section');box.className='card';
  box.append(text('span',idea.score,'score '+(idea.score>=75?'high':idea.score>=60?'mid':'')));
- if(idea.status==='ready')box.append(text('span','Guide ready','tag ready'));
+ const stage=idea.editor?idea.editor.state:'';
+ if(stage==='approved')box.append(text('span','Approved for sale','tag ready'));
+ if(stage==='ready')box.append(text('span','Draft · ready for your approval','tag'));
+ if(stage==='waiting')box.append(text('span','Draft · waiting for the editor’s review','tag'));
+ if(stage==='fix')box.append(text('span','Draft · needs fixes','tag bad'));
  if(idea.status==='wanted')box.append(text('span','Waiting to be written','tag'));
  box.append(text('strong',idea.title||idea.problem,'title'));
  if(idea.title)box.append(text('p','Answers: '+idea.problem,'muted'));
@@ -65,7 +71,22 @@ function card(idea,writer){
  if(idea.proof&&idea.proof.length)box.append(text('p','Why this score: '+idea.proof.join(' · '),'muted'));
  if(idea.status==='new')box.append(button('Save this idea','',act(idea,'save'),'Saving…'));
  if(idea.status==='saved')box.append(button('Make the guide','',act(idea,'guide',writer?'The guide is ready.':'Marked. Tell Claude “write my saved guides” and it will appear here.'),writer?'Writing… this takes about a minute':'Marking…'));
- if(idea.status==='ready'){const a=text('a','Download the PDF');a.href='/api/v1/pdf-ideas/'+idea.id+'/guide.pdf';box.append(a,document.createElement('br'))}
+ if(idea.editor){
+  const a=text('a',stage==='approved'?'Download the PDF':'Download the draft PDF');a.href='/api/v1/pdf-ideas/'+idea.id+'/guide.pdf';box.append(a);
+  const ed=document.createElement('div');ed.className='editor';ed.append(text('h3','Editor-in-Chief'));
+  const list=document.createElement('ul');
+  idea.editor.checks.forEach(c=>list.append(text('li',(c.ok?'✓ ':'✗ ')+c.name+' · '+c.detail,c.ok?'ok':'no')));
+  ed.append(list);
+  if(idea.editor.sensitive.length)ed.append(text('p','Touches on '+idea.editor.sensitive.join(', ')+'. The editor must look at this closely.','no'));
+  const r=idea.editor.review;
+  if(r){ed.append(text('p','Editor’s review ('+r.date+'): '+(r.verdict==='pass'?'Passed.':'Changes needed.'),r.verdict==='pass'?'ok':'no'));
+   if(r.notes.length){const notes=document.createElement('ul');r.notes.forEach(n=>notes.append(text('li','• '+n)));ed.append(notes)}}
+  else ed.append(text('p','Editor’s review: not done yet. Tell Claude “run the editor review”.','muted'));
+  if(stage==='approved')ed.append(text('p','You approved this for sale on '+idea.editor.approved+'.','ok'));
+  box.append(ed);
+  if(stage==='ready'){ed.append(text('p','You are the publisher. Read the draft yourself before you approve it.','muted'));
+   box.append(button('Approve for sale','',act(idea,'approve','Approved. The PDF no longer says DRAFT.'),'Approving…'))}
+ }
  box.append(button(idea.status==='new'?'Skip':'Remove','plain',act(idea,'drop'),'Removing…'));
  return box;
 }

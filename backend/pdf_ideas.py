@@ -8,6 +8,11 @@ shops. The interest score is worked out here from that evidence and each idea
 carries its proof in plain words. It is an estimate of interest, never a sales
 forecast. A guide is plain writing saved as title, subtitle and sections; the
 PDF is laid out from it each time it is downloaded.
+
+Nothing is published on the writer's word. The Editor-in-Chief has three gates:
+measurable checks run here on every guide, a written review from an editor who
+did not write it, and the owner's own approval, which is refused until the
+first two pass. Until then every page of the PDF is stamped DRAFT.
 """
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
@@ -17,7 +22,7 @@ import json
 import os
 import re
 from pathlib import Path
-from typing import Optional
+from typing import Annotated, Literal, Optional
 from urllib.parse import urlparse
 from xml.sax.saxutils import escape
 
@@ -57,8 +62,10 @@ def database():
     db = growth_api.database()
     db.execute("""CREATE TABLE IF NOT EXISTS pdf_ideas (id INTEGER PRIMARY KEY AUTOINCREMENT, topic TEXT NOT NULL,
         problem TEXT NOT NULL, score INTEGER NOT NULL, sources TEXT NOT NULL, status TEXT NOT NULL, guide TEXT, made TEXT)""")
-    if "proof" not in {row["name"] for row in db.execute("PRAGMA table_info(pdf_ideas)")}:
-        db.execute("ALTER TABLE pdf_ideas ADD COLUMN proof TEXT")
+    have = {row["name"] for row in db.execute("PRAGMA table_info(pdf_ideas)")}
+    for column in ("proof", "review", "approved"):
+        if column not in have:
+            db.execute("ALTER TABLE pdf_ideas ADD COLUMN %s TEXT" % column)
     return db
 
 
@@ -223,11 +230,13 @@ def find_ideas(topic):
 
 def overview(db):
     rows = []
-    for row in db.execute("SELECT id, topic, problem, score, sources, status, guide, proof FROM pdf_ideas ORDER BY score DESC, id"):
+    for row in db.execute("SELECT id, topic, problem, score, sources, status, guide, proof, review, approved "
+                          "FROM pdf_ideas ORDER BY score DESC, id"):
         idea = dict(row)
         idea["sources"], idea["proof"] = json.loads(idea["sources"]), json.loads(idea["proof"] or "[]")
-        guide = idea.pop("guide")
+        guide, review, approved = idea.pop("guide"), idea.pop("review"), idea.pop("approved")
         idea["title"] = json.loads(guide)["title"] if guide else None
+        idea["editor"] = editor(json.loads(guide), idea["problem"], review, approved) if guide else None
         rows.append(idea)
     return {"topics": TOPICS, "writer": bool(writer_key()),
             "ideas": [idea for idea in rows if idea["status"] == "new"],
@@ -251,6 +260,11 @@ class Guide(BaseModel):
     title: str = Field(min_length=8, max_length=70)
     subtitle: str = Field(min_length=8, max_length=140)
     sections: list[Section] = Field(min_length=3, max_length=14)
+
+
+class Review(BaseModel):
+    verdict: Literal["pass", "changes"]
+    notes: list[Annotated[str, Field(min_length=3, max_length=500)]] = Field(default_factory=list, max_length=20)
 
 
 class Topic(BaseModel):
@@ -280,8 +294,69 @@ def write_guide(problem):
         raise ValueError("unusable draft") from error
 
 
-def pdf(guide):
-    """Lay the guide out as a letter-size PDF: a green cover, contents, sections, page numbers."""
+PROMISES = re.compile(r"\b(guarantee[ds]?|cures?|cured|miracle|never fails?|risk[- ]free|proven to|secret (trick|method|formula)|"
+                      r"doctors (hate|don't want))\b|100\s?%", re.I)
+UNSOURCED = re.compile(r"\d+(\.\d+)?\s?(%|percent)|\b(stud(y|ies) (shows?|found|suggests?)|research (shows|suggests|found)|"
+                       r"experts (say|agree)|scientists (say|found)|statistics show|according to)\b", re.I)
+QUOTED = re.compile(r"[\"“][^\"”]{15,}[\"”]")
+LEFTOVER = re.compile(r"lorem ipsum|\b(tbd|todo|xxx)\b|\[[^\]]*\]|as an ai\b|language model|insert [\w ]+ here", re.I)
+SENSITIVE = {"medicine or health treatment": r"medicat|dosage|\bdose|prescri|supplement|diagnos|symptom|fasting|weight loss",
+             "mental health crisis": r"suicid|self[- ]harm|overdose|abuse",
+             "legal matters": r"lawsuit|legal advice|custody|attorney|lawyer",
+             "money decisions": r"\binvest|\bloan|\bdebt|\btax(es)?\b|credit score|bankruptcy"}
+
+
+def editor_checks(guide, problem):
+    """The Editor-in-Chief's measurable checks. Each one is a fact about the text, never an opinion."""
+    parts = [[section["heading"]] + section["body"] + section.get("steps", []) for section in guide["sections"]]
+    paragraphs = [text for section in guide["sections"] for text in section["body"]]
+    text = " ".join([guide["title"], guide["subtitle"]] + [piece for part in parts for piece in part])
+    count = len(text.split())
+    sentences = [piece for piece in re.split(r"(?<=[.?!])\s+", " ".join(paragraphs)) if piece.strip()]
+    average = sum(len(piece.split()) for piece in sentences) / max(len(sentences), 1)
+    thin = [part[0] for part in parts if len(" ".join(part[1:]).split()) < 40]
+    repeats = len(paragraphs) - len({" ".join(piece.lower().split()) for piece in paragraphs})
+
+    def found(pattern):
+        return sorted({match.group(0).strip().lower() for match in pattern.finditer(text)})[:5]
+
+    def check(name, ok, detail):
+        return {"name": name, "ok": bool(ok), "detail": detail}
+
+    try:
+        pages = "It lays out as a PDF" if pdf(guide, draft=True)[:4] == b"%PDF" else ""
+    except Exception:
+        pages = ""
+    promises, numbers, quotes, leftovers = found(PROMISES), found(UNSOURCED), found(QUOTED), found(LEFTOVER)
+    return [
+        check("Long enough to sell", count >= 800, "%d words (needs 800 or more)" % count),
+        check("Every chapter has real content", not thin, "Too short: " + "; ".join(thin) if thin else "All chapters have 40 words or more"),
+        check("No promises or cure claims", not promises, "Found: " + ", ".join(promises) if promises else "None found"),
+        check("No statistics or studies without a source", not numbers, "Found: " + ", ".join(numbers) if numbers else "None found"),
+        check("No quotes that would need checking", not quotes, "Found %d quoted passage(s)" % len(quotes) if quotes else "None found"),
+        check("No leftover placeholder or AI wording", not leftovers, "Found: " + ", ".join(leftovers) if leftovers else "None found"),
+        check("No repeated paragraphs", not repeats, "%d repeated" % repeats if repeats else "None repeated"),
+        check("Plain language", average <= 22, "Average sentence is %d words (22 or fewer is easy to read)" % round(average)),
+        check("Title fits the problem", len(words(guide["title"] + " " + guide["subtitle"]) & words(problem)) >= 2,
+              "Compared with: " + problem),
+        check("The PDF builds", pages, pages or "The PDF could not be laid out"),
+    ]
+
+
+def editor(guide, problem, review, approved):
+    """Where a guide stands with the Editor-in-Chief: fix, waiting (for the editor's review), ready (to approve) or approved."""
+    checks = editor_checks(guide, problem)
+    text = " ".join(piece for section in guide["sections"] for piece in [section["heading"]] + section["body"] + section.get("steps", []))
+    review = json.loads(review) if review else None
+    failed = [item["name"] for item in checks if not item["ok"]]
+    state = ("fix" if failed or (review and review["verdict"] == "changes") else
+             "waiting" if not review else "approved" if approved else "ready")
+    return {"state": state, "checks": checks, "review": review, "approved": approved if state == "approved" else None,
+            "sensitive": [name for name, pattern in SENSITIVE.items() if re.search(pattern, text, re.I)]}
+
+
+def pdf(guide, draft=False):
+    """Lay the guide out as a letter-size PDF: a green cover, contents, sections, page numbers. A draft is stamped on every page."""
     from reportlab.lib.colors import HexColor
     from reportlab.lib.pagesizes import letter
     from reportlab.lib.styles import ParagraphStyle
@@ -304,6 +379,10 @@ def pdf(guide):
             canvas.setFont("Helvetica-Bold", 10)
             canvas.setFillColor(ink)
             canvas.drawCentredString(letter[0] / 2, 0.55 * inch, str(doc.page))
+        if draft:
+            canvas.setFont("Helvetica-Bold", 11)
+            canvas.setFillColor(HexColor("#ffffff") if doc.page == 1 else HexColor("#9a2b1c"))
+            canvas.drawCentredString(letter[0] / 2, letter[1] - 0.55 * inch, "DRAFT - not approved for publication")
 
     story = [Spacer(1, 2.4 * inch), Paragraph(escape(guide["title"]), title), Spacer(1, 0.35 * inch),
              Paragraph(escape(guide["subtitle"]), sub), PageBreak(), Paragraph("What is inside", head)]
@@ -385,7 +464,49 @@ def make_guide(idea_id: int, request: Request, payload: Optional[Guide] = None):
             if row["status"] != "ready":
                 db.execute("UPDATE pdf_ideas SET status='wanted' WHERE id=?", (idea_id,))
         else:
-            db.execute("UPDATE pdf_ideas SET status='ready', guide=? WHERE id=?", (payload.model_dump_json(), idea_id))
+            # A new or rewritten guide starts over with the Editor-in-Chief.
+            db.execute("UPDATE pdf_ideas SET status='ready', guide=?, review=NULL, approved=NULL WHERE id=?",
+                       (payload.model_dump_json(), idea_id))
+        return overview(db)
+
+
+@router.get("/api/v1/pdf-ideas/{idea_id}/guide")
+def read_guide(idea_id: int, request: Request):
+    """The guide's own words and the problem it answers, for the editor to read."""
+    studio.video_guard(request)
+    with closing(database()) as db, db:
+        row = find(db, idea_id)
+    if not row["guide"]:
+        raise HTTPException(409, "That guide is not written yet.")
+    return {"problem": row["problem"], "guide": json.loads(row["guide"])}
+
+
+@router.post("/api/v1/pdf-ideas/{idea_id}/review")
+def review_guide(idea_id: int, payload: Review, request: Request):
+    """Record the written review from an editor who did not write the guide. A new review needs a new approval."""
+    studio.video_guard(request)
+    with closing(database()) as db, db:
+        if not find(db, idea_id)["guide"]:
+            raise HTTPException(409, "That guide is not written yet.")
+        saved = dict(payload.model_dump(), date=datetime.date.today().isoformat())
+        db.execute("UPDATE pdf_ideas SET review=?, approved=NULL WHERE id=?", (json.dumps(saved), idea_id))
+        return overview(db)
+
+
+@router.post("/api/v1/pdf-ideas/{idea_id}/approve")
+def approve(idea_id: int, request: Request):
+    """The owner's approval for sale. Refused until the checks pass and the editor's review is a pass."""
+    studio.video_guard(request)
+    with closing(database()) as db, db:
+        row = find(db, idea_id)
+        if not row["guide"]:
+            raise HTTPException(409, "That guide is not written yet.")
+        state = editor(json.loads(row["guide"]), row["problem"], row["review"], row["approved"])["state"]
+        if state == "fix":
+            raise HTTPException(409, "The Editor-in-Chief found things to fix first. Nothing was approved.")
+        if state == "waiting":
+            raise HTTPException(409, "The Editor-in-Chief has not reviewed this guide yet. Nothing was approved.")
+        db.execute("UPDATE pdf_ideas SET approved=? WHERE id=?", (datetime.date.today().isoformat(), idea_id))
         return overview(db)
 
 
@@ -397,6 +518,7 @@ def download(idea_id: int, request: Request):
     if not row["guide"]:
         raise HTTPException(409, "That guide is not written yet.")
     guide = json.loads(row["guide"])
-    name = re.sub(r"[^A-Za-z0-9]+", "-", guide["title"]).strip("-") or "guide"
-    return Response(pdf(guide), media_type="application/pdf",
+    draft = editor(guide, row["problem"], row["review"], row["approved"])["state"] != "approved"
+    name = (re.sub(r"[^A-Za-z0-9]+", "-", guide["title"]).strip("-") or "guide") + ("-DRAFT" if draft else "")
+    return Response(pdf(guide, draft), media_type="application/pdf",
                     headers={"Content-Disposition": 'attachment; filename="%s.pdf"' % name, "Cache-Control": "no-store"})

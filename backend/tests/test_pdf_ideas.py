@@ -73,7 +73,7 @@ def test_saved_ideas_survive_a_new_search_and_a_guide_becomes_a_pdf(owner):
     ready = owner.post("/api/v1/pdf-ideas/%d/guide" % first, json=GUIDE).json()["saved"][0]
     assert ready["status"] == "ready" and ready["title"] == "Bedtime Without Battles"
     file = owner.get("/api/v1/pdf-ideas/%d/guide.pdf" % first)
-    assert file.headers["content-type"] == "application/pdf" and "Bedtime-Without-Battles.pdf" in file.headers["content-disposition"]
+    assert file.headers["content-type"] == "application/pdf" and "Bedtime-Without-Battles-DRAFT.pdf" in file.headers["content-disposition"]
     pages = [page.extract_text() for page in PdfReader(io.BytesIO(file.content)).pages]
     assert len(pages) == 3 and "Bedtime Without Battles" in pages[0] and "<and>" in pages[2] and pdf_ideas.NOTE in pages[-1]
     assert owner.post("/api/v1/pdf-ideas/%d/drop" % first).json()["saved"] == []
@@ -96,6 +96,9 @@ def test_strangers_cannot_use_it_on_the_public_site(owner, monkeypatch):
     assert owner.get("/api/v1/pdf-ideas").status_code == 401
     assert owner.post("/api/v1/pdf-ideas/find", json={"topic": "Parenting"}).status_code == 401
     assert owner.get("/api/v1/pdf-ideas/1/guide.pdf").status_code == 401 and owner.searches == []
+    for step in ("guide", "review", "approve"):
+        assert owner.post("/api/v1/pdf-ideas/1/" + step, json={"verdict": "pass"}).status_code == 401
+    assert owner.get("/api/v1/pdf-ideas/1/guide").status_code == 401
 
 
 def test_only_questions_from_people_who_want_help_are_kept():
@@ -161,3 +164,61 @@ def test_outside_checks_that_fail_return_nothing_instead_of_guessing(monkeypatch
     assert pdf_ideas.google_suggestions("How do I get my toddler to stay in bed?") is None
     assert pdf_ideas.reddit_comments("https://www.reddit.com/r/Parenting/comments/abc123/title/") is None
     assert pdf_ideas.reddit_comments("https://www.quora.com/not-reddit") is None
+
+
+def good_guide():
+    """A full-length guide that fits the toddler bedtime problem and says nothing risky."""
+    topics = ["the room", "the routine", "the walk back", "the first week", "naps", "the morning"]
+    return {"title": "Bedtime Without Battles", "subtitle": "A calm plan to help your toddler stay in bed at night",
+            "sections": [{"heading": "Getting %s right" % topic,
+                          "body": ["Paragraph %d about %s. " % (n, topic) + "Keep things calm and simple every single night. " * 9
+                                   for n in range(3)],
+                          "steps": ["Do one small thing about %s tonight." % topic]} for topic in topics]}
+
+
+def editor_of(reply):
+    return reply.json()["saved"][0]["editor"]
+
+
+def test_nothing_is_approved_until_the_checks_the_editor_and_the_owner_all_agree(owner):
+    idea = owner.post("/api/v1/pdf-ideas/find", json={"topic": "Parenting"}).json()["ideas"][0]["id"]
+    path = "/api/v1/pdf-ideas/%d/" % idea
+    assert owner.post(path + "review", json={"verdict": "pass"}).status_code == 409            # no guide yet
+    short = editor_of(owner.post(path + "guide", json=GUIDE))
+    assert short["state"] == "fix" and [c["name"] for c in short["checks"] if not c["ok"]] == [
+        "Long enough to sell", "Every chapter has real content"]
+    assert owner.post(path + "approve").status_code == 409
+    waiting = editor_of(owner.post(path + "guide", json=good_guide()))
+    assert waiting["state"] == "waiting" and all(c["ok"] for c in waiting["checks"]) and waiting["sensitive"] == []
+    assert owner.post(path + "approve").status_code == 409                                     # the editor has not read it
+    assert owner.get(path + "guide").json()["guide"]["title"] == "Bedtime Without Battles"     # the editor can read it
+    changes = editor_of(owner.post(path + "review", json={"verdict": "changes", "notes": ["Chapter 2 repeats chapter 1."]}))
+    assert changes["state"] == "fix" and changes["review"]["notes"] == ["Chapter 2 repeats chapter 1."]
+    assert owner.post(path + "approve").status_code == 409
+    assert editor_of(owner.post(path + "review", json={"verdict": "pass"}))["state"] == "ready"
+    draft = owner.get(path + "guide.pdf")
+    assert "DRAFT" in draft.headers["content-disposition"]
+    assert all("DRAFT - not approved" in page.extract_text() for page in PdfReader(io.BytesIO(draft.content)).pages)
+    approved = editor_of(owner.post(path + "approve"))
+    assert approved["state"] == "approved" and approved["approved"]
+    final = owner.get(path + "guide.pdf")
+    assert "DRAFT" not in final.headers["content-disposition"]
+    assert not any("DRAFT" in page.extract_text() for page in PdfReader(io.BytesIO(final.content)).pages)
+    assert editor_of(owner.post(path + "guide", json=good_guide()))["state"] == "waiting"     # a rewrite starts over
+    assert "DRAFT" in owner.get(path + "guide.pdf").headers["content-disposition"]
+
+
+def test_the_editor_catches_risky_wording_and_flags_sensitive_subjects():
+    guide = good_guide()
+    guide["sections"][0]["body"][0] += (' This method is guaranteed to work. Studies show 80% of toddlers sleep better. '
+                                        'As one doctor put it, "sleep is the foundation of everything good". [insert story]')
+    guide["sections"][1]["body"][1] = guide["sections"][1]["body"][0]
+    guide["sections"][2]["steps"] = ["Ask about the right dosage of melatonin."]
+    guide["title"], guide["subtitle"] = "Calm Evenings Made Easy", "A gentle plan for peaceful family time"
+    failed = {c["name"]: c["detail"] for c in pdf_ideas.editor_checks(guide, "How do I get my toddler to stay in bed at night?") if not c["ok"]}
+    assert set(failed) == {"No promises or cure claims", "No statistics or studies without a source",
+                           "No quotes that would need checking", "No leftover placeholder or AI wording",
+                           "No repeated paragraphs", "Title fits the problem"}
+    assert "guaranteed" in failed["No promises or cure claims"] and "80%" in failed["No statistics or studies without a source"]
+    state = pdf_ideas.editor(guide, "How do I get my toddler to stay in bed at night?", '{"verdict": "pass", "notes": [], "date": "x"}', "2026-12-05")
+    assert state["state"] == "fix" and state["approved"] is None and state["sensitive"] == ["medicine or health treatment"]
