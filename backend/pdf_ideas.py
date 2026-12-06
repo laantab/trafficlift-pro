@@ -13,6 +13,10 @@ Nothing is published on the writer's word. The Editor-in-Chief has three gates:
 measurable checks run here on every guide, a written review from an editor who
 did not write it, and the owner's own approval, which is refused until the
 first two pass. Until then every page of the PDF is stamped DRAFT.
+
+A guide can also carry printable pages (checklists, write-in questions, blank
+tracker tables) and a list of sources. Each source link is opened once when the
+guide is saved, and a link that does not open fails the editor's checks.
 """
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
@@ -63,7 +67,7 @@ def database():
     db.execute("""CREATE TABLE IF NOT EXISTS pdf_ideas (id INTEGER PRIMARY KEY AUTOINCREMENT, topic TEXT NOT NULL,
         problem TEXT NOT NULL, score INTEGER NOT NULL, sources TEXT NOT NULL, status TEXT NOT NULL, guide TEXT, made TEXT)""")
     have = {row["name"] for row in db.execute("PRAGMA table_info(pdf_ideas)")}
-    for column in ("proof", "review", "approved"):
+    for column in ("proof", "review", "approved", "links"):
         if column not in have:
             db.execute("ALTER TABLE pdf_ideas ADD COLUMN %s TEXT" % column)
     return db
@@ -230,13 +234,13 @@ def find_ideas(topic):
 
 def overview(db):
     rows = []
-    for row in db.execute("SELECT id, topic, problem, score, sources, status, guide, proof, review, approved "
+    for row in db.execute("SELECT id, topic, problem, score, sources, status, guide, proof, review, approved, links "
                           "FROM pdf_ideas ORDER BY score DESC, id"):
         idea = dict(row)
         idea["sources"], idea["proof"] = json.loads(idea["sources"]), json.loads(idea["proof"] or "[]")
-        guide, review, approved = idea.pop("guide"), idea.pop("review"), idea.pop("approved")
+        guide, review, approved, links = idea.pop("guide"), idea.pop("review"), idea.pop("approved"), idea.pop("links")
         idea["title"] = json.loads(guide)["title"] if guide else None
-        idea["editor"] = editor(json.loads(guide), idea["problem"], review, approved) if guide else None
+        idea["editor"] = editor(json.loads(guide), idea["problem"], review, approved, links) if guide else None
         rows.append(idea)
     return {"topics": TOPICS, "writer": bool(writer_key()),
             "ideas": [idea for idea in rows if idea["status"] == "new"],
@@ -250,16 +254,36 @@ def find(db, idea_id):
     return row
 
 
+Line = Annotated[str, Field(min_length=2, max_length=400)]
+
+
+class BlankTable(BaseModel):
+    columns: list[Annotated[str, Field(min_length=1, max_length=40)]] = Field(min_length=2, max_length=6)
+    rows: int = Field(ge=1, le=30)
+
+
 class Section(BaseModel):
     heading: str = Field(min_length=3, max_length=90)
     body: list[str] = Field(min_length=1, max_length=12)
     steps: list[str] = Field(default_factory=list, max_length=12)
+    checklist: list[Line] = Field(default_factory=list, max_length=20)     # tick boxes
+    lines: list[Line] = Field(default_factory=list, max_length=12)         # questions with room to write
+    table: Optional[BlankTable] = None                                     # a blank tracker to fill in
+    printable: bool = False                                                # gets a page of its own
+
+
+class Source(BaseModel):
+    name: str = Field(min_length=2, max_length=90)
+    title: str = Field(min_length=2, max_length=160)
+    url: str = Field(max_length=300, pattern=r"^https://[^\s<>\"]+$")
+    supports: str = Field(min_length=5, max_length=300)
 
 
 class Guide(BaseModel):
     title: str = Field(min_length=8, max_length=70)
     subtitle: str = Field(min_length=8, max_length=140)
-    sections: list[Section] = Field(min_length=3, max_length=14)
+    sections: list[Section] = Field(min_length=3, max_length=24)
+    sources: list[Source] = Field(default_factory=list, max_length=12)
 
 
 class Review(BaseModel):
@@ -306,15 +330,33 @@ SENSITIVE = {"medicine or health treatment": r"medicat|dosage|\bdose|prescri|sup
              "money decisions": r"\binvest|\bloan|\bdebt|\btax(es)?\b|credit score|bankruptcy"}
 
 
-def editor_checks(guide, problem):
+def section_text(section):
+    return [section["heading"]] + section["body"] + section.get("steps", []) + section.get("checklist", []) + section.get("lines", [])
+
+
+def link_opens(url):
+    """Whether a source link answers. A site that turns robots away (401, 403, 429) still counts as there."""
+    try:
+        reply = requests.get(url, headers=BROWSER, timeout=8, stream=True)
+        reply.close()
+        return reply.status_code < 400 or reply.status_code in (401, 403, 405, 429)
+    except requests.RequestException:
+        return False
+
+
+def editor_checks(guide, problem, links=None):
     """The Editor-in-Chief's measurable checks. Each one is a fact about the text, never an opinion."""
-    parts = [[section["heading"]] + section["body"] + section.get("steps", []) for section in guide["sections"]]
+    parts = [section_text(section) for section in guide["sections"]]
+    fill_in = {section["heading"] for section in guide["sections"]
+               if section.get("printable") or section.get("table") or section.get("checklist") or section.get("lines")}
     paragraphs = [text for section in guide["sections"] for text in section["body"]]
     text = " ".join([guide["title"], guide["subtitle"]] + [piece for part in parts for piece in part])
     count = len(text.split())
     sentences = [piece for piece in re.split(r"(?<=[.?!])\s+", " ".join(paragraphs)) if piece.strip()]
     average = sum(len(piece.split()) for piece in sentences) / max(len(sentences), 1)
-    thin = [part[0] for part in parts if len(" ".join(part[1:]).split()) < 40]
+    thin = [part[0] for part in parts if part[0] not in fill_in and len(" ".join(part[1:]).split()) < 40]
+    sources = guide.get("sources") or []
+    dead = [source["name"] for source in sources if not (links or {}).get(source["url"])]
     repeats = len(paragraphs) - len({" ".join(piece.lower().split()) for piece in paragraphs})
 
     def found(pattern):
@@ -340,13 +382,15 @@ def editor_checks(guide, problem):
         check("Title fits the problem", len(words(guide["title"] + " " + guide["subtitle"]) & words(problem)) >= 2,
               "Compared with: " + problem),
         check("The PDF builds", pages, pages or "The PDF could not be laid out"),
+        check("Every source link opens", not dead, "Did not open: " + "; ".join(dead) if dead else
+              "%d of %d opened when the guide was saved" % (len(sources), len(sources)) if sources else "No sources listed"),
     ]
 
 
-def editor(guide, problem, review, approved):
+def editor(guide, problem, review, approved, links=None):
     """Where a guide stands with the Editor-in-Chief: fix, waiting (for the editor's review), ready (to approve) or approved."""
-    checks = editor_checks(guide, problem)
-    text = " ".join(piece for section in guide["sections"] for piece in [section["heading"]] + section["body"] + section.get("steps", []))
+    checks = editor_checks(guide, problem, json.loads(links) if links else None)
+    text = " ".join(piece for section in guide["sections"] for piece in section_text(section))
     review = json.loads(review) if review else None
     failed = [item["name"] for item in checks if not item["ok"]]
     state = ("fix" if failed or (review and review["verdict"] == "changes") else
@@ -361,7 +405,8 @@ def pdf(guide, draft=False):
     from reportlab.lib.pagesizes import letter
     from reportlab.lib.styles import ParagraphStyle
     from reportlab.lib.units import inch
-    from reportlab.platypus import ListFlowable, ListItem, PageBreak, Paragraph, SimpleDocTemplate, Spacer
+    from reportlab.platypus import (HRFlowable, KeepTogether, ListFlowable, ListItem, PageBreak, Paragraph,
+                                    SimpleDocTemplate, Spacer, Table)
 
     green, ink = HexColor("#14513f"), HexColor("#1c302c")
     body = ParagraphStyle("body", fontName="Helvetica", fontSize=12, leading=18, textColor=ink, spaceAfter=10)
@@ -387,12 +432,41 @@ def pdf(guide, draft=False):
     story = [Spacer(1, 2.4 * inch), Paragraph(escape(guide["title"]), title), Spacer(1, 0.35 * inch),
              Paragraph(escape(guide["subtitle"]), sub), PageBreak(), Paragraph("What is inside", head)]
     story += [Paragraph("%d. %s" % (n, escape(section["heading"])), body) for n, section in enumerate(guide["sections"], 1)]
+    rule, alone = HexColor("#91a69b"), False
     for n, section in enumerate(guide["sections"], 1):
-        story += [PageBreak()] * (n == 1) + [Paragraph("%d. %s" % (n, escape(section["heading"])), head)]
+        own_page = bool(section.get("printable"))
+        story += [PageBreak()] * (n == 1 or own_page or alone) + [Paragraph("%d. %s" % (n, escape(section["heading"])), head)]
+        alone = own_page
         story += [Paragraph(escape(text), body) for text in section["body"]]
         if section.get("steps"):
             story.append(ListFlowable([ListItem(Paragraph(escape(step), body)) for step in section["steps"]],
                                       bulletType="1", bulletFontName="Helvetica-Bold", bulletFontSize=12, leftIndent=22))
+        if section.get("checklist"):      # an empty box to tick beside each line
+            ticks = Table([[Table([[""]], colWidths=[11], rowHeights=[11], style=[("BOX", (0, 0), (-1, -1), 0.9, ink)]),
+                            Paragraph(escape(item), body)] for item in section["checklist"]], colWidths=[0.32 * inch, 6.18 * inch])
+            ticks.setStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), ("LEFTPADDING", (0, 0), (-1, -1), 0),
+                            ("TOPPADDING", (0, 0), (0, -1), 4), ("TOPPADDING", (1, 0), (1, -1), 0),
+                            ("BOTTOMPADDING", (0, 0), (-1, -1), 0)])
+            story.append(ticks)
+        for prompt in section.get("lines") or []:
+            story += [Paragraph(escape(prompt), body)] + [HRFlowable(width="100%", thickness=0.6, color=rule, spaceBefore=16, spaceAfter=4)] * 2
+            story.append(Spacer(1, 8))
+        if section.get("table"):
+            columns, rows = section["table"]["columns"], section["table"]["rows"]
+            grid = Table([[Paragraph("<b>%s</b>" % escape(name), small) for name in columns]] + [[""] * len(columns)] * rows,
+                         colWidths=[6.5 * inch / len(columns)] * len(columns), rowHeights=[0.34 * inch] * (rows + 1), repeatRows=1)
+            grid.setStyle([("GRID", (0, 0), (-1, -1), 0.6, rule), ("BACKGROUND", (0, 0), (-1, 0), HexColor("#e6efe9")),
+                           ("VALIGN", (0, 0), (-1, -1), "MIDDLE")])
+            story += [Spacer(1, 6), grid]
+    if guide.get("sources"):
+        story += [PageBreak(), Paragraph("Where this advice comes from", head),
+                  Paragraph("The advice in this guide follows what these organizations tell parents. The links were checked "
+                            "when this guide was made. Open them to read more.", body)]
+        cite = ParagraphStyle("cite", parent=body, fontSize=10.5, leading=15, spaceAfter=9)
+        for source in guide["sources"]:
+            story.append(KeepTogether(Paragraph('<b>%s</b>: %s<br/>%s<br/><link href="%s" color="#14513f"><u>%s</u></link>' % (
+                escape(source["name"]), escape(source["title"]), escape(source["supports"]),
+                escape(source["url"], {'"': "&quot;"}), escape(source["url"])), cite)))
     story += [Spacer(1, 0.4 * inch), Paragraph(NOTE, small)]
     out = io.BytesIO()
     SimpleDocTemplate(out, pagesize=letter, title=guide["title"], leftMargin=inch, rightMargin=inch,
@@ -465,8 +539,11 @@ def make_guide(idea_id: int, request: Request, payload: Optional[Guide] = None):
                 db.execute("UPDATE pdf_ideas SET status='wanted' WHERE id=?", (idea_id,))
         else:
             # A new or rewritten guide starts over with the Editor-in-Chief.
-            db.execute("UPDATE pdf_ideas SET status='ready', guide=?, review=NULL, approved=NULL WHERE id=?",
-                       (payload.model_dump_json(), idea_id))
+            with ThreadPoolExecutor(6) as pool:
+                urls = [source.url for source in payload.sources]
+                links = dict(zip(urls, pool.map(link_opens, urls)))
+            db.execute("UPDATE pdf_ideas SET status='ready', guide=?, links=?, review=NULL, approved=NULL WHERE id=?",
+                       (payload.model_dump_json(), json.dumps(links), idea_id))
         return overview(db)
 
 
@@ -501,7 +578,7 @@ def approve(idea_id: int, request: Request):
         row = find(db, idea_id)
         if not row["guide"]:
             raise HTTPException(409, "That guide is not written yet.")
-        state = editor(json.loads(row["guide"]), row["problem"], row["review"], row["approved"])["state"]
+        state = editor(json.loads(row["guide"]), row["problem"], row["review"], row["approved"], row["links"])["state"]
         if state == "fix":
             raise HTTPException(409, "The Editor-in-Chief found things to fix first. Nothing was approved.")
         if state == "waiting":
@@ -518,7 +595,7 @@ def download(idea_id: int, request: Request):
     if not row["guide"]:
         raise HTTPException(409, "That guide is not written yet.")
     guide = json.loads(row["guide"])
-    draft = editor(guide, row["problem"], row["review"], row["approved"])["state"] != "approved"
+    draft = editor(guide, row["problem"], row["review"], row["approved"], row["links"])["state"] != "approved"
     name = (re.sub(r"[^A-Za-z0-9]+", "-", guide["title"]).strip("-") or "guide") + ("-DRAFT" if draft else "")
     return Response(pdf(guide, draft), media_type="application/pdf",
                     headers={"Content-Disposition": 'attachment; filename="%s.pdf"' % name, "Cache-Control": "no-store"})

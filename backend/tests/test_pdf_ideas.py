@@ -35,6 +35,7 @@ def owner(monkeypatch, tmp_path):
                         live_research.ResearchEnvelope("live", "now", "tavily", research_sources=PAGES))
     monkeypatch.setattr(pdf_ideas, "google_suggestions", lambda question: None)     # no outside calls in tests
     monkeypatch.setattr(pdf_ideas, "reddit_comments", lambda url: None)
+    monkeypatch.setattr(pdf_ideas, "link_opens", lambda url: "dead" not in url)
     client = TestClient(server.app)
     client.searches = calls
     return client
@@ -223,3 +224,26 @@ def test_the_editor_catches_risky_wording_and_flags_sensitive_subjects():
     assert "guaranteed" in failed["No promises or cure claims"] and "80%" in failed["No statistics or studies without a source"]
     state = pdf_ideas.editor(guide, "How do I get my toddler to stay in bed at night?", '{"verdict": "pass", "notes": [], "date": "x"}', "2026-12-05")
     assert state["state"] == "fix" and state["approved"] is None and state["sensitive"] == ["medicine or health treatment"]
+
+
+def test_printable_pages_and_sources_are_laid_out_and_a_dead_source_link_blocks_approval(owner):
+    idea = owner.post("/api/v1/pdf-ideas/find", json={"topic": "Parenting"}).json()["ideas"][0]["id"]
+    path = "/api/v1/pdf-ideas/%d/" % idea
+    guide = good_guide()
+    guide["sections"].append({"heading": "Your reading log", "body": ["Fill in one row a day."], "printable": True,
+                              "table": {"columns": ["Day", "What we read", "Minutes"], "rows": 14}})
+    guide["sections"].append({"heading": "Questions for the teacher", "body": ["Take this page with you."],
+                              "checklist": ["How does my child read for the grade?"], "lines": ["What does your child like?"]})
+    guide["sources"] = [{"name": "Reading Rockets", "title": "Tips for Encouraging Kids to Read",
+                         "url": "https://www.readingrockets.org/dead-link", "supports": "Chapter 3: letting children choose."}]
+    blocked = editor_of(owner.post(path + "guide", json=guide))
+    assert blocked["state"] == "fix" and [c["detail"] for c in blocked["checks"] if not c["ok"]] == ["Did not open: Reading Rockets"]
+    guide["sources"][0]["url"] = "https://www.readingrockets.org/topics/motivation/articles/tips-encouraging-kids-read"
+    fine = editor_of(owner.post(path + "guide", json=guide))
+    assert fine["state"] == "waiting" and fine["checks"][-1]["detail"] == "1 of 1 opened when the guide was saved"
+    pages = [page.extract_text() for page in PdfReader(io.BytesIO(owner.get(path + "guide.pdf").content)).pages]
+    log = next(text for text in pages if "Your reading log" in text and "What we read" in text)
+    assert "Getting" not in log and "Questions for the teacher" not in log                 # the log has a page to itself
+    assert "Where this advice comes from" in pages[-1] and "readingrockets.org/topics/motivation" in pages[-1]
+    bad = dict(guide, sources=[dict(guide["sources"][0], url="http://not-secure.example")])
+    assert owner.post(path + "guide", json=bad).status_code == 422
