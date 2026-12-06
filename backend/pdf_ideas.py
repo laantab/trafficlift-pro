@@ -17,6 +17,11 @@ first two pass. Until then every page of the PDF is stamped DRAFT.
 A guide can also carry printable pages (checklists, write-in questions, blank
 tracker tables) and a list of sources. Each source link is opened once when the
 guide is saved, and a link that does not open fails the editor's checks.
+
+To be found by buyers, a guide can name the phrases people search for. The main
+one must appear on the cover (title, subtitle or the short line above the
+title), and all of them are written into the PDF file's own details along with
+the publisher. A closing line can point readers to the publisher's website.
 """
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
@@ -284,6 +289,10 @@ class Guide(BaseModel):
     subtitle: str = Field(min_length=8, max_length=140)
     sections: list[Section] = Field(min_length=3, max_length=24)
     sources: list[Source] = Field(default_factory=list, max_length=12)
+    kicker: Optional[str] = Field(default=None, min_length=3, max_length=40)        # short line above the title on the cover
+    keywords: list[Annotated[str, Field(min_length=3, max_length=60)]] = Field(default_factory=list, max_length=12)
+    author: Optional[str] = Field(default=None, min_length=2, max_length=80)         # the publisher's name
+    website: Optional[str] = Field(default=None, max_length=120, pattern=r"^https://[^\s<>\"]+$")
 
 
 class Review(BaseModel):
@@ -350,7 +359,9 @@ def editor_checks(guide, problem, links=None):
     fill_in = {section["heading"] for section in guide["sections"]
                if section.get("printable") or section.get("table") or section.get("checklist") or section.get("lines")}
     paragraphs = [text for section in guide["sections"] for text in section["body"]]
-    text = " ".join([guide["title"], guide["subtitle"]] + [piece for part in parts for piece in part])
+    front = " ".join([guide["title"], guide["subtitle"], guide.get("kicker") or ""])
+    text = " ".join([front] + [piece for part in parts for piece in part])
+    keywords = guide.get("keywords") or []
     count = len(text.split())
     sentences = [piece for piece in re.split(r"(?<=[.?!])\s+", " ".join(paragraphs)) if piece.strip()]
     average = sum(len(piece.split()) for piece in sentences) / max(len(sentences), 1)
@@ -382,6 +393,8 @@ def editor_checks(guide, problem, links=None):
         check("Title fits the problem", len(words(guide["title"] + " " + guide["subtitle"]) & words(problem)) >= 2,
               "Compared with: " + problem),
         check("The PDF builds", pages, pages or "The PDF could not be laid out"),
+        check("Main search phrase is on the cover", not keywords or words(keywords[0]) <= words(front),
+              "No search phrases listed" if not keywords else "Main phrase: " + keywords[0]),
         check("Every source link opens", not dead, "Did not open: " + "; ".join(dead) if dead else
               "%d of %d opened when the guide was saved" % (len(sources), len(sources)) if sources else "No sources listed"),
     ]
@@ -446,11 +459,22 @@ def draw_cover(canvas, guide, width, height):
 
     # The title, as big as fits in four lines or fewer, with its last line knocked out of a pink block.
     title, room = guide["title"].upper(), width - 96
-    for size in range(92, 30, -2):
+    for size in range(92 if not guide.get("kicker") else 86, 30, -2):
         lines = wrap(title, "Helvetica-Bold", size, room)
+        if len(lines) > 1 and len(lines[-1]) <= 3 and " " in lines[-2]:      # never leave "9" alone on the last line
+            lines[-2], word = lines[-2].rsplit(" ", 1)
+            lines[-1] = word + " " + lines[-1]
         if len(lines) <= 4 and all(stringWidth(line, "Helvetica-Bold", size) <= room for line in lines):
             break
-    top = height - 96 - size * 0.74
+    kicker = (guide.get("kicker") or "").upper()
+    if kicker:                                                     # the search phrase, on a dark pill above the title
+        reach = stringWidth(kicker, "Helvetica-Bold", 19) / 2 + 20
+        canvas.setFillColor(navy)
+        canvas.roundRect(middle - reach, height - 102, reach * 2, 34, 17, stroke=0, fill=1)
+        canvas.setFillColor(sun)
+        canvas.setFont("Helvetica-Bold", 19)
+        canvas.drawCentredString(middle, height - 92, kicker)
+    top = height - (132 if kicker else 96) - size * 0.74
     for n, line in enumerate(lines):
         base = top - n * size * 1.04
         if n == len(lines) - 1:
@@ -476,7 +500,9 @@ def draw_cover(canvas, guide, width, height):
     sky = max(floor - (y + 150), 60)                               # the room between the book and the title
     for dx, lift, radius, colour, turn in ((-120, 0.30, 26, pink, 0.2), (-38, 0.62, 34, teal, 0.5), (60, 0.34, 22, white, 0.1),
                                            (132, 0.66, 30, pink, 0.7), (-185, 0.72, 18, white, 0.4), (195, 0.22, 16, teal, 0.9)):
-        shape(burst(x + dx, y + 150 + sky * lift, radius, radius * 0.42, 5, turn + math.pi / 2), colour, navy, 3)
+        radius *= min(1, sky / 120)                                # smaller stars when the title leaves little sky
+        rise = max(radius, radius + (sky - 2 * radius - 12) * lift)
+        shape(burst(x + dx, y + 150 + rise, radius, radius * 0.42, 5, turn + math.pi / 2), colour, navy, 3)
 
     # A round badge counting the printable pages, when the guide has any.
     printable = sum(1 for section in guide["sections"] if section.get("printable"))
@@ -503,10 +529,16 @@ def draw_cover(canvas, guide, width, height):
         words = wrap(guide["subtitle"], "Helvetica-Bold", size, width - 110)
         if len(words) <= 3:
             break
+    site = re.sub(r"^https://(www\.)?|/$", "", guide.get("website") or "")
+    lift = 10 if site else 0
     canvas.setFont("Helvetica-Bold", size)
     canvas.setFillColor(sun)
     for n, line in enumerate(words):
-        canvas.drawCentredString(middle, band / 2 + (len(words) - 1) * size * 0.62 - n * size * 1.24 - size * 0.3, line)
+        canvas.drawCentredString(middle, band / 2 + lift + (len(words) - 1) * size * 0.62 - n * size * 1.24 - size * 0.3, line)
+    if site:
+        canvas.setFont("Helvetica-Bold", 12)
+        canvas.setFillColor(white)
+        canvas.drawCentredString(middle, 18, site)
     canvas.restoreState()
 
 
@@ -578,8 +610,14 @@ def pdf(guide, draft=False):
                 escape(source["name"]), escape(source["title"]), escape(source["supports"]),
                 escape(source["url"], {'"': "&quot;"}), escape(source["url"])), cite)))
     story += [Spacer(1, 0.4 * inch), Paragraph(NOTE, small)]
+    if guide.get("website"):
+        story.append(Paragraph('More from %s: <link href="%s" color="#14513f"><u>%s</u></link>' % (
+            escape(guide.get("author") or "the publisher"), escape(guide["website"], {'"': "&quot;"}), escape(guide["website"])), small))
     out = io.BytesIO()
-    SimpleDocTemplate(out, pagesize=letter, title=guide["title"], leftMargin=inch, rightMargin=inch,
+    # The file's own details carry the full title, the publisher and the search phrases.
+    SimpleDocTemplate(out, pagesize=letter, title="%s: %s" % (guide["title"], guide["subtitle"]),
+                      author=guide.get("author") or "", subject=guide["subtitle"],
+                      keywords=", ".join(guide.get("keywords") or []), leftMargin=inch, rightMargin=inch,
                       topMargin=inch, bottomMargin=inch).build(story, onFirstPage=footer, onLaterPages=footer)
     return out.getvalue()
 

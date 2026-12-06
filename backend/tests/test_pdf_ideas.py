@@ -258,3 +258,22 @@ def test_the_cover_fits_any_title_and_counts_the_printable_pages():
     plain = PdfReader(io.BytesIO(pdf_ideas.pdf(good_guide()))).pages[0].extract_text()
     assert "PRINTABLE" not in plain and "DRAFT" not in plain
     assert "DRAFT - not approved" in PdfReader(io.BytesIO(pdf_ideas.pdf(good_guide(), draft=True))).pages[0].extract_text()
+
+
+def test_search_phrases_go_on_the_cover_into_the_file_details_and_are_checked():
+    problem = "How do I get my toddler to stay in bed at night?"
+    guide = dict(good_guide(), kicker="Toddler bedtime help", author="Keep It Real Now", website="https://www.keepitrealnow.com",
+                 keywords=["how to get my toddler to stay in bed", "toddler bedtime routine"])
+    guide = pdf_ideas.Guide(**guide).model_dump()
+    found = {c["name"]: c for c in pdf_ideas.editor_checks(guide, problem)}["Main search phrase is on the cover"]
+    assert found["ok"] and found["detail"] == "Main phrase: how to get my toddler to stay in bed"
+    missing = dict(guide, keywords=["potty training in three days"])
+    assert not {c["name"]: c for c in pdf_ideas.editor_checks(missing, problem)}["Main search phrase is on the cover"]["ok"]
+    file = PdfReader(io.BytesIO(pdf_ideas.pdf(guide)))
+    cover, last = file.pages[0].extract_text(), file.pages[-1].extract_text()
+    assert "TODDLER BEDTIME HELP" in cover and "keepitrealnow.com" in cover
+    assert "More from Keep It Real Now" in last and "https://www.keepitrealnow.com" in last
+    assert file.metadata.title == "Bedtime Without Battles: A calm plan to help your toddler stay in bed at night"
+    assert file.metadata.author == "Keep It Real Now" and "toddler bedtime routine" in file.metadata["/Keywords"]
+    plain = {c["name"]: c for c in pdf_ideas.editor_checks(good_guide(), problem)}["Main search phrase is on the cover"]
+    assert plain["ok"] and plain["detail"] == "No search phrases listed"
