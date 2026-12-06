@@ -76,7 +76,7 @@ def test_saved_ideas_survive_a_new_search_and_a_guide_becomes_a_pdf(owner):
     file = owner.get("/api/v1/pdf-ideas/%d/guide.pdf" % first)
     assert file.headers["content-type"] == "application/pdf" and "Bedtime-Without-Battles-DRAFT.pdf" in file.headers["content-disposition"]
     pages = [page.extract_text() for page in PdfReader(io.BytesIO(file.content)).pages]
-    assert len(pages) == 3 and "Bedtime Without Battles" in pages[0] and "<and>" in pages[2] and pdf_ideas.NOTE in pages[-1]
+    assert len(pages) == 3 and "BEDTIME" in pages[0] and "BATTLES" in pages[0] and "A calm plan" in pages[0] and "<and>" in pages[2] and pdf_ideas.NOTE in pages[-1]
     assert owner.post("/api/v1/pdf-ideas/%d/drop" % first).json()["saved"] == []
     assert owner.post("/api/v1/pdf-ideas/%d/save" % first).status_code == 404
 
@@ -247,3 +247,14 @@ def test_printable_pages_and_sources_are_laid_out_and_a_dead_source_link_blocks_
     assert "Where this advice comes from" in pages[-1] and "readingrockets.org/topics/motivation" in pages[-1]
     bad = dict(guide, sources=[dict(guide["sources"][0], url="http://not-secure.example")])
     assert owner.post(path + "guide", json=bad).status_code == 422
+
+
+def test_the_cover_fits_any_title_and_counts_the_printable_pages():
+    long = dict(good_guide(), title="The Calm Parent's Guide to Toddler Bedtime Without Battles or Tears",
+                subtitle="A gentle, step-by-step evening routine that helps your little one settle and stay in bed all night long")
+    long["sections"][0]["printable"] = long["sections"][1]["printable"] = True
+    cover = PdfReader(io.BytesIO(pdf_ideas.pdf(long))).pages[0].extract_text()
+    assert all(word in cover for word in ("CALM", "TODDLER", "TEARS", "2", "PRINTABLE", "PAGES INSIDE", "all night long"))
+    plain = PdfReader(io.BytesIO(pdf_ideas.pdf(good_guide()))).pages[0].extract_text()
+    assert "PRINTABLE" not in plain and "DRAFT" not in plain
+    assert "DRAFT - not approved" in PdfReader(io.BytesIO(pdf_ideas.pdf(good_guide(), draft=True))).pages[0].extract_text()

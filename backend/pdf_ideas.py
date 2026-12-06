@@ -399,8 +399,119 @@ def editor(guide, problem, review, approved, links=None):
             "sensitive": [name for name, pattern in SENSITIVE.items() if re.search(pattern, text, re.I)]}
 
 
+def draw_cover(canvas, guide, width, height):
+    """A loud cover drawn from the guide's own words: sunburst, big block title, a badge, an open book and a subtitle band."""
+    import math
+    from reportlab.lib.colors import HexColor
+    from reportlab.pdfbase.pdfmetrics import stringWidth
+
+    sun, ray, navy, pink, teal, white = (HexColor(code) for code in
+                                         ("#FFD60A", "#FFB703", "#0B1F4B", "#FF2E63", "#08D9D6", "#FFFFFF"))
+    band, middle = 150, width / 2
+
+    def shape(points, fill, edge=None, line=3):
+        path = canvas.beginPath()
+        path.moveTo(*points[0])
+        for point in points[1:]:
+            path.lineTo(*point)
+        path.close()
+        canvas.setFillColor(fill)
+        canvas.setStrokeColor(edge or fill)
+        canvas.setLineWidth(line)
+        canvas.drawPath(path, stroke=1 if edge else 0, fill=1)
+
+    def burst(x, y, outer, inner, points, turn=0.0):
+        return [(x + (outer if n % 2 == 0 else inner) * math.cos(turn + math.pi * n / points),
+                 y + (outer if n % 2 == 0 else inner) * math.sin(turn + math.pi * n / points)) for n in range(points * 2)]
+
+    def wrap(text, font, size, room):
+        lines, line = [], ""
+        for word in text.split():
+            longer = (line + " " + word).strip()
+            if line and stringWidth(longer, font, size) > room:
+                lines.append(line)
+                line = word
+            else:
+                line = longer
+        return lines + [line]
+
+    canvas.saveState()
+    canvas.setFillColor(sun)
+    canvas.rect(0, 0, width, height, stroke=0, fill=1)
+    heart = (middle, band + 150)                                   # the rays fan out from behind the book
+    for n in range(0, 28, 2):
+        start, end = 2 * math.pi * n / 28, 2 * math.pi * (n + 1) / 28
+        shape([heart, (heart[0] + 1000 * math.cos(start), heart[1] + 1000 * math.sin(start)),
+               (heart[0] + 1000 * math.cos(end), heart[1] + 1000 * math.sin(end))], ray)
+
+    # The title, as big as fits in four lines or fewer, with its last line knocked out of a pink block.
+    title, room = guide["title"].upper(), width - 96
+    for size in range(92, 30, -2):
+        lines = wrap(title, "Helvetica-Bold", size, room)
+        if len(lines) <= 4 and all(stringWidth(line, "Helvetica-Bold", size) <= room for line in lines):
+            break
+    top = height - 96 - size * 0.74
+    for n, line in enumerate(lines):
+        base = top - n * size * 1.04
+        if n == len(lines) - 1:
+            reach = stringWidth(line, "Helvetica-Bold", size) / 2 + 18
+            shape([(middle - reach - 8, base - size * 0.2), (middle + reach, base - size * 0.26),
+                   (middle + reach + 8, base + size * 0.86), (middle - reach, base + size * 0.8)], pink, navy, 4)
+        canvas.setFont("Helvetica-Bold", size)
+        canvas.setFillColor(navy)
+        canvas.drawCentredString(middle + 3, base - 3, line)       # a hard shadow
+        canvas.setFillColor(white if n == len(lines) - 1 else navy)
+        canvas.drawCentredString(middle, base, line)
+    floor = top - (len(lines) - 1) * size * 1.04 - size * 0.3
+
+    # An open book with stars flying out of it.
+    x, y = middle, band + 42
+    shape([(x, y + 14), (x - 150, y + 44), (x - 150, y + 144), (x, y + 114)], white, navy, 5)
+    shape([(x, y + 14), (x + 150, y + 44), (x + 150, y + 144), (x, y + 114)], white, navy, 5)
+    canvas.setStrokeColor(navy)
+    canvas.setLineWidth(3)
+    for row in range(4):
+        canvas.line(x - 128, y + 64 + row * 18, x - 22, y + 43 + row * 18)
+        canvas.line(x + 22, y + 43 + row * 18, x + 128, y + 64 + row * 18)
+    sky = max(floor - (y + 150), 60)                               # the room between the book and the title
+    for dx, lift, radius, colour, turn in ((-120, 0.30, 26, pink, 0.2), (-38, 0.62, 34, teal, 0.5), (60, 0.34, 22, white, 0.1),
+                                           (132, 0.66, 30, pink, 0.7), (-185, 0.72, 18, white, 0.4), (195, 0.22, 16, teal, 0.9)):
+        shape(burst(x + dx, y + 150 + sky * lift, radius, radius * 0.42, 5, turn + math.pi / 2), colour, navy, 3)
+
+    # A round badge counting the printable pages, when the guide has any.
+    printable = sum(1 for section in guide["sections"] if section.get("printable"))
+    if printable:
+        bx, by = width - 104, band + 96
+        shape(burst(bx, by, 82, 68, 18), pink, navy, 4)
+        canvas.saveState()
+        canvas.translate(bx, by)
+        canvas.rotate(12)
+        canvas.setFillColor(white)
+        canvas.setFont("Helvetica-Bold", 44)
+        canvas.drawCentredString(0, 6, str(printable))
+        canvas.setFont("Helvetica-Bold", 12)
+        canvas.drawCentredString(0, -12, "PRINTABLE")
+        canvas.drawCentredString(0, -27, "PAGES INSIDE" if printable > 1 else "PAGE INSIDE")
+        canvas.restoreState()
+
+    # The subtitle on a dark band across the bottom.
+    canvas.setFillColor(navy)
+    canvas.rect(0, 0, width, band, stroke=0, fill=1)
+    canvas.setFillColor(pink)
+    canvas.rect(0, band, width, 10, stroke=0, fill=1)
+    for size in (24, 21, 18, 16):
+        words = wrap(guide["subtitle"], "Helvetica-Bold", size, width - 110)
+        if len(words) <= 3:
+            break
+    canvas.setFont("Helvetica-Bold", size)
+    canvas.setFillColor(sun)
+    for n, line in enumerate(words):
+        canvas.drawCentredString(middle, band / 2 + (len(words) - 1) * size * 0.62 - n * size * 1.24 - size * 0.3, line)
+    canvas.restoreState()
+
+
 def pdf(guide, draft=False):
-    """Lay the guide out as a letter-size PDF: a green cover, contents, sections, page numbers. A draft is stamped on every page."""
+    """Lay the guide out as a letter-size PDF: a bold cover, contents, sections, page numbers. A draft is stamped on every page."""
     from reportlab.lib.colors import HexColor
     from reportlab.lib.pagesizes import letter
     from reportlab.lib.styles import ParagraphStyle
@@ -412,25 +523,24 @@ def pdf(guide, draft=False):
     body = ParagraphStyle("body", fontName="Helvetica", fontSize=12, leading=18, textColor=ink, spaceAfter=10)
     head = ParagraphStyle("head", fontName="Helvetica-Bold", fontSize=20, leading=25, textColor=green, spaceBefore=22,
                           spaceAfter=12, keepWithNext=True)
-    title = ParagraphStyle("title", fontName="Helvetica-Bold", fontSize=36, leading=43, textColor=HexColor("#ffffff"), alignment=1)
-    sub = ParagraphStyle("sub", fontName="Helvetica", fontSize=17, leading=24, textColor=HexColor("#f3dfa6"), alignment=1)
     small = ParagraphStyle("small", parent=body, fontSize=10, leading=14)
 
     def footer(canvas, doc):
         if doc.page == 1:
-            canvas.setFillColor(green)
-            canvas.rect(0, 0, letter[0], letter[1], stroke=0, fill=1)
+            draw_cover(canvas, guide, *letter)
         else:
             canvas.setFont("Helvetica-Bold", 10)
             canvas.setFillColor(ink)
             canvas.drawCentredString(letter[0] / 2, 0.55 * inch, str(doc.page))
         if draft:
+            if doc.page == 1:                                      # a white strip so the stamp reads on the cover
+                canvas.setFillColor(HexColor("#ffffff"))
+                canvas.rect(0, letter[1] - 0.8 * inch, letter[0], 0.8 * inch, stroke=0, fill=1)
             canvas.setFont("Helvetica-Bold", 11)
-            canvas.setFillColor(HexColor("#ffffff") if doc.page == 1 else HexColor("#9a2b1c"))
+            canvas.setFillColor(HexColor("#9a2b1c"))
             canvas.drawCentredString(letter[0] / 2, letter[1] - 0.55 * inch, "DRAFT - not approved for publication")
 
-    story = [Spacer(1, 2.4 * inch), Paragraph(escape(guide["title"]), title), Spacer(1, 0.35 * inch),
-             Paragraph(escape(guide["subtitle"]), sub), PageBreak(), Paragraph("What is inside", head)]
+    story = [Spacer(1, 1), PageBreak(), Paragraph("What is inside", head)]      # page 1 is the drawn cover
     story += [Paragraph("%d. %s" % (n, escape(section["heading"])), body) for n, section in enumerate(guide["sections"], 1)]
     rule, alone = HexColor("#91a69b"), False
     for n, section in enumerate(guide["sections"], 1):
