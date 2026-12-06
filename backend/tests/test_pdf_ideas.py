@@ -96,8 +96,9 @@ def test_strangers_cannot_use_it_on_the_public_site(owner, monkeypatch):
     assert owner.get("/api/v1/pdf-ideas").status_code == 401
     assert owner.post("/api/v1/pdf-ideas/find", json={"topic": "Parenting"}).status_code == 401
     assert owner.get("/api/v1/pdf-ideas/1/guide.pdf").status_code == 401 and owner.searches == []
-    for step in ("guide", "review", "approve"):
-        assert owner.post("/api/v1/pdf-ideas/1/" + step, json={"verdict": "pass"}).status_code == 401
+    assert owner.post("/api/v1/pdf-ideas/1/guide").status_code == 401
+    assert owner.post("/api/v1/pdf-ideas/1/review", json={"verdict": "pass"}).status_code == 401
+    assert owner.post("/api/v1/pdf-ideas/1/approve").status_code == 401
     assert owner.get("/api/v1/pdf-ideas/1/guide").status_code == 401
 
 
