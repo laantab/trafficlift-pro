@@ -292,9 +292,10 @@ def build_stock(job, product, queries, lines):
         finally:
             render_lock.release()
         if status == "ready" and day and day["day"] is not None:      # one-off videos never post by themselves
-            from backend import growth_facebook, growth_youtube
+            from backend import growth_facebook, growth_instagram, growth_youtube
             growth_youtube.after_video(day["day"], job)
             growth_facebook.after_video(day["day"], job)
+            growth_instagram.after_video(day["day"], job)
 
 
 def start_stock(day, job, lines=None):
@@ -423,9 +424,10 @@ def run():
             make_todays_video()
         except Exception:
             log.exception("Daily stock video check failed")
-        from backend import growth_facebook, growth_youtube, scoreboard
+        from backend import growth_facebook, growth_instagram, growth_youtube, scoreboard
         growth_youtube.catch_up()
         growth_facebook.catch_up()
+        growth_instagram.catch_up()
         scoreboard.refresh()
 
 

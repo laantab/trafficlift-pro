@@ -47,6 +47,8 @@
 <label><input type="checkbox" id="autoPinterest"> Post to Pinterest</label>
 <label>Pinterest board<select id="autoBoard"></select></label>
 <label><input type="checkbox" id="autoFacebook"> Post to your Facebook Page as a Reel</label>
+<label><input type="checkbox" id="autoInstagram"> Post to your Instagram account as a Reel</label>
+<p id="igLine" role="status"></p>
 <label>How often<select id="autoDay"><option value="-1">Every day</option><option value="0">Once a week, on Monday</option><option value="1">Once a week, on Tuesday</option><option value="2">Once a week, on Wednesday</option><option value="3">Once a week, on Thursday</option><option value="4">Once a week, on Friday</option><option value="5">Once a week, on Saturday</option><option value="6">Once a week, on Sunday</option></select></label>
 <label>Posting time on this device<input type="time" id="autoTime" value="09:00"></label>
 <label><input type="checkbox" id="autoOn"> Autopilot is on for this product</label>
@@ -198,14 +200,14 @@ el('ownPost').onclick=async()=>{
 let autoPlans=[];
 function showAuto(rows){
  autoPlans=rows;
- el('autoList').replaceChildren(...rows.map(row=>{const li=document.createElement('li');li.textContent=row.name+' · '+[row.youtube?'YouTube Shorts':'',row.facebook?'Facebook Reels':'',row.pinterest?'Pinterest: '+row.board_name:''].filter(Boolean).join(' + ')+' · '+row.time+' · '+(row.enabled?'On':'Off')+' · '+row.note;return li}));
+ el('autoList').replaceChildren(...rows.map(row=>{const li=document.createElement('li');li.textContent=row.name+' · '+[row.youtube?'YouTube Shorts':'',row.facebook?'Facebook Reels':'',row.instagram?'Instagram Reels':'',row.pinterest?'Pinterest: '+row.board_name:''].filter(Boolean).join(' + ')+' · '+row.time+' · '+(row.enabled?'On':'Off')+' · '+row.note;return li}));
  fillAuto();
 }
 function fillAuto(){
  const plan=autoPlans.find(row=>row.product===el('autoProduct').value);
  el('autoOn').checked=!!(plan&&plan.enabled);
  if(plan){el('autoTime').value=plan.time;if([...el('autoBoard').options].some(o=>o.value===plan.board))el('autoBoard').value=plan.board}
- el('autoYoutube').checked=!!(plan&&plan.youtube);el('autoPinterest').checked=!!(plan&&plan.pinterest);el('autoFacebook').checked=!!(plan&&plan.facebook);
+ el('autoYoutube').checked=!!(plan&&plan.youtube);el('autoPinterest').checked=!!(plan&&plan.pinterest);el('autoFacebook').checked=!!(plan&&plan.facebook);el('autoInstagram').checked=!!(plan&&plan.instagram);
  el('autoKids').value=plan&&plan.kids?'yes':'no';el('autoSynthetic').value=plan&&plan.synthetic?'yes':'no';el('autoDay').value=String(plan&&plan.weekday!=null?plan.weekday:-1);
 }
 async function loadAuto(){
@@ -216,6 +218,13 @@ async function loadAuto(){
    try{boards=await api('/api/v1/pinterest/boards')}catch(e){}
    el('autoBoard').replaceChildren(...boards.map(b=>new Option(b.name,b.id)));
    showAuto(await api('/api/v1/autopilot'));
+   try{
+     const ig=await api('/api/v1/instagram/status');const line=el('igLine');line.replaceChildren();
+     if(ig.connected)line.textContent='Instagram is connected'+(ig.username?' as @'+ig.username:'')+'.';
+     else if(ig.configured){const link=document.createElement('a');link.href='/api/v1/instagram/connect';link.textContent='Connect your Instagram account';line.append('Instagram is not connected yet. ',link,'.')}
+     else line.textContent='Instagram posting is not set up on this site yet.';
+     el('autoInstagram').disabled=!ig.connected;
+   }catch(e){el('igLine').textContent=''}
    el('autoSave').disabled=false;
    el('autoStatus').textContent='Choose a product, where to post and a time, then save.';
  }catch(e){el('autoStatus').textContent=e.message}
@@ -241,7 +250,7 @@ el('trialCopy').onclick=async()=>{
 el('autoProduct').onchange=fillAuto;
 el('autoSave').onclick=async()=>{
  el('autoSave').disabled=true;
- try{showAuto(await post('/api/v1/autopilot',{product:el('autoProduct').value,board:el('autoPinterest').checked?el('autoBoard').value:'',time:el('autoTime').value,zone:Intl.DateTimeFormat().resolvedOptions().timeZone,enabled:el('autoOn').checked,pinterest:el('autoPinterest').checked,youtube:el('autoYoutube').checked,facebook:el('autoFacebook').checked,kids:el('autoKids').value==='yes',synthetic:el('autoSynthetic').value==='yes',weekday:Number(el('autoDay').value)}));el('autoStatus').textContent='Saved.'}
+ try{showAuto(await post('/api/v1/autopilot',{product:el('autoProduct').value,board:el('autoPinterest').checked?el('autoBoard').value:'',time:el('autoTime').value,zone:Intl.DateTimeFormat().resolvedOptions().timeZone,enabled:el('autoOn').checked,pinterest:el('autoPinterest').checked,youtube:el('autoYoutube').checked,facebook:el('autoFacebook').checked,instagram:el('autoInstagram').checked,kids:el('autoKids').value==='yes',synthetic:el('autoSynthetic').value==='yes',weekday:Number(el('autoDay').value)}));el('autoStatus').textContent='Saved.'}
  catch(e){el('autoStatus').textContent=e.message}finally{el('autoSave').disabled=false}
 };
 el('pinRefresh').onclick=loadPins;

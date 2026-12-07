@@ -1,5 +1,5 @@
 """Autopilot: one new campaign video per product per day, or once a week, posted to Pinterest,
-YouTube Shorts and/or Facebook.
+YouTube Shorts, Facebook and/or Instagram.
 
 Every video still passes the campaign editor before it can be queued. A video
 the editor holds, or any posting problem, pauses that product's Autopilot until
@@ -18,7 +18,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from backend import campaign_api, facebook_publisher, pinterest_queue
+from backend import campaign_api, facebook_publisher, instagram_publisher, pinterest_queue
 
 router = APIRouter(prefix="/api/v1/autopilot")
 DAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
@@ -38,7 +38,8 @@ def database():
     have = {row[1] for row in db.execute("PRAGMA table_info(plans)")}
     for column, kind in (("pinterest", "INTEGER DEFAULT 1"), ("youtube", "INTEGER DEFAULT 0"),
                          ("kids", "INTEGER DEFAULT 0"), ("synthetic", "INTEGER DEFAULT 0"),
-                         ("facebook", "INTEGER DEFAULT 0"), ("weekday", "INTEGER DEFAULT -1")):
+                         ("facebook", "INTEGER DEFAULT 0"), ("weekday", "INTEGER DEFAULT -1"),
+                         ("instagram", "INTEGER DEFAULT 0")):
         if column not in have:
             db.execute(f"ALTER TABLE plans ADD COLUMN {column} {kind}")
     return db
@@ -61,6 +62,7 @@ class Plan(BaseModel):
     pinterest: bool = True
     youtube: bool = False
     facebook: bool = False
+    instagram: bool = False
     # The channel owner's standing YouTube declarations for these videos.
     kids: bool = False
     synthetic: bool = False
@@ -76,7 +78,7 @@ def plans():
     for row in rows:
         row["name"] = names.get(row["product"], "Removed product")
         row["time"] = "%02d:%02d" % divmod(row.pop("minute"), 60)
-        for flag in ("enabled", "pinterest", "youtube", "facebook", "kids", "synthetic"):
+        for flag in ("enabled", "pinterest", "youtube", "facebook", "instagram", "kids", "synthetic"):
             row[flag] = bool(row[flag])
         row.pop("job")
         row.pop("last_job")
@@ -95,8 +97,8 @@ def save(plan, now=None):
         zone = ZoneInfo(plan.zone)
     except (ZoneInfoNotFoundError, ValueError):
         raise HTTPException(422, "This device's time zone was not recognized.")
-    if not plan.pinterest and not plan.youtube and not plan.facebook:
-        raise HTTPException(422, "Choose Pinterest, YouTube Shorts, Facebook, or a combination.")
+    if not plan.pinterest and not plan.youtube and not plan.facebook and not plan.instagram:
+        raise HTTPException(422, "Choose Pinterest, YouTube Shorts, Facebook, Instagram, or a combination.")
     board = {"id": "", "name": ""}
     if plan.pinterest:
         board = next((b for b in pinterest_queue.board_list() if b["id"] == plan.board), None)
@@ -108,6 +110,8 @@ def save(plan, now=None):
             raise HTTPException(409, "Choose your YouTube channel in Launch Studio first.")
     if plan.facebook and not facebook_publisher.page():
         raise HTTPException(409, "Connect your Facebook Page first.")
+    if plan.instagram and not instagram_publisher.account():
+        raise HTTPException(409, "Connect your Instagram account first.")
     hour, minute = map(int, plan.time.split(":"))
     local = (now or datetime.now(timezone.utc)).astimezone(zone)
     with closing(database()) as db, db:
@@ -118,16 +122,16 @@ def save(plan, now=None):
             last_day = local.strftime("%Y-%m-%d")
         note = "Off." if not plan.enabled else ("On. A new video posts each day at this time." if plan.weekday < 0
                                                else "On. A new video posts every %s at this time." % DAYS[plan.weekday])
-        db.execute("""INSERT INTO plans(product,board,board_name,minute,zone,enabled,note,pinterest,youtube,facebook,kids,synthetic,last_day,weekday)
-                      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+        db.execute("""INSERT INTO plans(product,board,board_name,minute,zone,enabled,note,pinterest,youtube,facebook,kids,synthetic,last_day,weekday,instagram)
+                      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                       ON CONFLICT(product) DO UPDATE SET board=excluded.board, board_name=excluded.board_name,
                       minute=excluded.minute, zone=excluded.zone, enabled=excluded.enabled, note=excluded.note,
                       pinterest=excluded.pinterest, youtube=excluded.youtube, facebook=excluded.facebook,
                       kids=excluded.kids, synthetic=excluded.synthetic, last_day=excluded.last_day,
-                      weekday=excluded.weekday""",
+                      weekday=excluded.weekday, instagram=excluded.instagram""",
                    (plan.product, board["id"], board["name"], hour*60+minute, plan.zone, int(plan.enabled),
                     note, int(plan.pinterest), int(plan.youtube), int(plan.facebook), int(plan.kids),
-                    int(plan.synthetic), last_day, plan.weekday))
+                    int(plan.synthetic), last_day, plan.weekday, int(plan.instagram)))
     start()
     return plans()
 
@@ -153,6 +157,11 @@ def clear_old_videos():
         if waiting:
             continue
         with closing(facebook_publisher.database()) as db:
+            waiting = db.execute("SELECT 1 FROM reels WHERE source='campaign' AND identifier=? "
+                                 "AND state NOT IN ('published and tracked','failed')", (job,)).fetchone()
+        if waiting:
+            continue
+        with closing(instagram_publisher.database()) as db:
             waiting = db.execute("SELECT 1 FROM reels WHERE source='campaign' AND identifier=? "
                                  "AND state NOT IN ('published and tracked','failed')", (job,)).fetchone()
         if waiting:
@@ -191,6 +200,12 @@ def tick(now=None):
                         update(product, last_job="")
                         pause(product, "Facebook did not confirm the last video. Check the Facebook connection.")
                         continue
+                if plan["instagram"]:
+                    reel_state = instagram_publisher.status_for("campaign", plan["last_job"])
+                    if reel_state in ("failed", "check profile"):
+                        update(product, last_job="")
+                        pause(product, "Instagram did not confirm the last video. Check the Instagram connection.")
+                        continue
             if plan["job"]:
                 with closing(campaign_api.database()) as db:
                     row = db.execute("SELECT status FROM jobs WHERE id=?", (plan["job"],)).fetchone()
@@ -220,6 +235,13 @@ def tick(now=None):
                                              caption, campaign_api.root() / plan["job"] / "video.mp4",
                                              when=time.time() + 60)
                     sent.append("Facebook")
+                if plan["instagram"]:
+                    with zipfile.ZipFile(campaign_api.root() / plan["job"] / "campaign.zip") as archive:
+                        caption = archive.read("instagram-reels.txt").decode()
+                    instagram_publisher.queue("campaign", plan["job"], product_names().get(plan["product"], "Video"),
+                                              caption, campaign_api.root() / plan["job"] / "video.mp4",
+                                              when=time.time() + 60)
+                    sent.append("Instagram")
                 update(product, job="", last_job=plan["job"],
                        note="Sent a new video to " + " and ".join(sent) + " on " + plan["last_day"] + ".")
                 continue

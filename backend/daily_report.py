@@ -79,7 +79,7 @@ def autopilot_lines():
     lines = []
     for plan in autopilot.plans():
         places = [name for flag, name in (("youtube", "YouTube Shorts"), ("facebook", "Facebook Reels"),
-                                          ("pinterest", "Pinterest")) if plan.get(flag)]
+                                          ("instagram", "Instagram Reels"), ("pinterest", "Pinterest")) if plan.get(flag)]
         lines.append(f"- {plan['name']}: {'ON' if plan['enabled'] else 'OFF'}, {' + '.join(places) or 'nowhere'} "
                      f"at {plan['time']}. {plan.get('note') or ''}".rstrip())
     return lines
@@ -88,6 +88,13 @@ def autopilot_lines():
 def facebook_lines():
     from backend import facebook_publisher
     with closing(facebook_publisher.database()) as db:
+        rows = db.execute("SELECT state, COUNT(*) AS total FROM reels GROUP BY state ORDER BY state").fetchall()
+    return [f"- {row['state']}: {row['total']}" for row in rows]
+
+
+def instagram_lines():
+    from backend import instagram_publisher
+    with closing(instagram_publisher.database()) as db:
         rows = db.execute("SELECT state, COUNT(*) AS total FROM reels GROUP BY state ORDER BY state").fetchall()
     return [f"- {row['state']}: {row['total']}" for row in rows]
 
@@ -121,7 +128,8 @@ def build(refresh=True, now=None):
             pass   # Report the saved numbers when a platform cannot be reached.
     now = now or datetime.now(timezone.utc)
     sections = [("PRODUCTS (views, clicks to the store, sales)", product_lines), ("POSTS (most viewed first)", post_lines), ("AUTOPILOT", autopilot_lines),
-                ("FACEBOOK REELS BY STATUS", facebook_lines), ("WEBSITE keepitrealnow.com", website_lines),
+                ("FACEBOOK REELS BY STATUS", facebook_lines), ("INSTAGRAM REELS BY STATUS", instagram_lines),
+                ("WEBSITE keepitrealnow.com", website_lines),
                 ("NEWSPAPER FREE-TRIAL LINKS", trial_lines), ("SCOREBOARD", scoreboard_lines),
                 ("BLOG keepitrealnow.com", blog_lines)]
     text = ["TrafficLift daily report", "Made " + now.strftime("%Y-%m-%d %H:%M UTC"), ""]
