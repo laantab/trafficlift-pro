@@ -101,6 +101,8 @@ def test_strangers_cannot_use_it_on_the_public_site(owner, monkeypatch):
     assert owner.post("/api/v1/pdf-ideas/1/review", json={"verdict": "pass"}).status_code == 401
     assert owner.post("/api/v1/pdf-ideas/1/approve").status_code == 401
     assert owner.get("/api/v1/pdf-ideas/1/guide").status_code == 401
+    assert owner.get("/api/v1/pdf-ideas/1/cover.jpg").status_code == 401
+    assert owner.get("/store-relay").status_code == 200       # the page holds nothing; what it reads stays owner-only
 
 
 def test_only_questions_from_people_who_want_help_are_kept():
@@ -201,8 +203,13 @@ def test_nothing_is_approved_until_the_checks_the_editor_and_the_owner_all_agree
     draft = owner.get(path + "guide.pdf")
     assert "DRAFT" in draft.headers["content-disposition"]
     assert all("DRAFT - not approved" in page.extract_text() for page in PdfReader(io.BytesIO(draft.content)).pages)
+    assert owner.get(path + "cover.jpg").status_code == 409                                    # no store picture for a draft
     approved = editor_of(owner.post(path + "approve"))
     assert approved["state"] == "approved" and approved["approved"]
+    picture = owner.get(path + "cover.jpg")
+    assert picture.headers["content-type"] == "image/jpeg" and picture.content[:3] == b"\xff\xd8\xff"
+    relay = owner.get("/store-relay").text
+    assert "'https://payhip.com'" in relay and relay.count("postMessage(") == 1                # handed to Payhip and nowhere else
     final = owner.get(path + "guide.pdf")
     assert "DRAFT" not in final.headers["content-disposition"]
     assert not any("DRAFT" in page.extract_text() for page in PdfReader(io.BytesIO(final.content)).pages)

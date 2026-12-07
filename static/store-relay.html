@@ -1,0 +1,27 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex"><title>Sending guide · TrafficLift Pro</title>
+<body style="font:18px/1.5 system-ui,sans-serif;margin:40px;color:#1c302c;background:#f6f4ec">
+<h1 style="font:30px Georgia,serif">Sending your guide to Payhip</h1>
+<p id="message" role="status">Getting the guide…</p>
+<script>
+// Opened by the Payhip product page. Reads one approved guide (its PDF and cover picture) as the
+// signed-in owner and hands them to that tab only. It never sends anywhere but payhip.com.
+(async () => {
+  const say = text => { document.getElementById('message').textContent = text };
+  const id = new URLSearchParams(location.search).get('guide') || '';
+  if (!/^[0-9]{1,9}$/.test(id)) return say('This link is missing its guide.');
+  if (!window.opener) return say('Open this from the Payhip product page.');
+  try {
+    const get = name => fetch('/api/v1/pdf-ideas/' + id + '/' + name, { credentials: 'same-origin', cache: 'no-store' });
+    const [file, picture] = await Promise.all([get('guide.pdf'), get('cover.jpg')]);
+    if (file.status === 401 || picture.status === 401) return say('Unlock the owner area in TrafficLift first, then try again.');
+    if (!file.ok || !picture.ok) return say('That guide is not approved for sale yet.');
+    const name = ((file.headers.get('Content-Disposition') || '').match(/filename="([^"]+)\.pdf"/) || [])[1] || 'guide';
+    if (/-DRAFT$/.test(name)) return say('That guide is not approved for sale yet.');
+    const pdf = await file.arrayBuffer(), cover = await picture.arrayBuffer();
+    window.opener.postMessage({ trafficliftGuide: pdf, name: name + '.pdf', cover, coverName: name.toLowerCase() + '-cover.jpg' },
+      'https://payhip.com', [pdf, cover]);
+    say('Sent. You can close this tab.');
+  } catch (problem) { say('The guide could not be sent. Please try again.'); }
+})();
+</script>

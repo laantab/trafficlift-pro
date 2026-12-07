@@ -22,6 +22,10 @@ To be found by buyers, a guide can name the phrases people search for. The main
 one must appear on the cover (title, subtitle or the short line above the
 title), and all of them are written into the PDF file's own details along with
 the publisher. A closing line can point readers to the publisher's website.
+
+Listing a guide in a store: the store's own page opens /store-relay, which
+reads the approved PDF and its cover picture as the signed-in owner and passes
+them back to that tab only. A guide that is not approved is never handed over.
 """
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
@@ -733,6 +737,29 @@ def approve(idea_id: int, request: Request):
             raise HTTPException(409, "The Editor-in-Chief has not reviewed this guide yet. Nothing was approved.")
         db.execute("UPDATE pdf_ideas SET approved=? WHERE id=?", (datetime.date.today().isoformat(), idea_id))
         return overview(db)
+
+
+@router.get("/store-relay", include_in_schema=False)
+def store_relay():
+    return FileResponse(Path(__file__).resolve().parents[1] / "static" / "store-relay.html",
+                        headers={"Cache-Control": "no-store", "X-Robots-Tag": "noindex"})
+
+
+@router.get("/api/v1/pdf-ideas/{idea_id}/cover.jpg")
+def cover(idea_id: int, request: Request):
+    """The approved guide's cover as a picture, for a store listing."""
+    studio.video_guard(request)
+    with closing(database()) as db, db:
+        row = find(db, idea_id)
+    if not row["guide"]:
+        raise HTTPException(409, "That guide is not written yet.")
+    guide = json.loads(row["guide"])
+    if editor(guide, row["problem"], row["review"], row["approved"], row["links"])["state"] != "approved":
+        raise HTTPException(409, "That guide is not approved for sale yet.")
+    import pypdfium2
+    picture, out = pypdfium2.PdfDocument(pdf(guide))[0].render(scale=2.2).to_pil().convert("RGB"), io.BytesIO()
+    picture.save(out, "JPEG", quality=90)
+    return Response(out.getvalue(), media_type="image/jpeg", headers={"Cache-Control": "no-store"})
 
 
 @router.get("/api/v1/pdf-ideas/{idea_id}/guide.pdf")
