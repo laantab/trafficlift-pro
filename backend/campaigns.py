@@ -45,7 +45,9 @@ def plan(product, index, holiday=False):
         middle = "Color a Christmas scene, then turn to the facing page and make the memory yours."
         ending = "Give someone a place for their memories. Find A Season for Everyone on Amazon."
     else:
-        hook = PRODUCT_HOOKS[index].format(name=name)
+        # A product may bring its own openings, written for its buyer; they take turns.
+        own = product.get("hooks") or []
+        hook = own[index % len(own)] if own else PRODUCT_HOOKS[index].format(name=name)
         answer = product["feature"]
         middle = product.get("prompt") or "Here's a closer look."
         ending = f"Take a look at {name} through the product link."

@@ -318,6 +318,20 @@ def test_market_it_drafts_posts_only_for_an_approved_guide_and_posts_nothing(own
     assert names.count("Bedtime Without Battles") == 1
     pictures = sorted(path.name for path in (campaign_api.root() / added["video"]).glob("*.jpg"))
     assert pictures == ["0.jpg", "1.jpg"]                                                        # the cover and the printable page
+    import json as plain
+    from contextlib import closing
+    from backend import campaigns
+    def saved_words():
+        with closing(campaign_api.database()) as db:
+            return plain.loads(db.execute("SELECT data FROM products WHERE id=?", (added["video"],)).fetchone()["data"])
+    assert saved_words()["hooks"][0].startswith("Still asking yourself: How do I get my toddler")  # speaks to the problem
+    path = "/api/v1/pdf-ideas/%d/video" % idea
+    assert owner.post(path, json={"hooks": ["This is guaranteed to fix bedtime tonight."]}).status_code == 422
+    owner.post(path, json={"hooks": ["Up ten times a night with your toddler?", "Bedtime turns into a battle?"]})
+    words = saved_words()
+    assert campaigns.plan(words, 0)[0] == "Up ten times a night with your toddler?"               # its own openings, in turn
+    assert campaigns.plan(words, 1)[0] == "Bedtime turns into a battle?" and campaigns.plan(words, 2)[0] == campaigns.plan(words, 0)[0]
+    assert campaigns.plan(words, 0)[-1] == "Take a look at Bedtime Without Battles through the product link."
     said = pdf_ideas.video_product(guide, link["link"])
     assert said["feature"] == "A calm plan to help your toddler stay in bed at night"
     assert said["prompt"] == "Start here: Getting the room right." and said["destination"] == link["link"]

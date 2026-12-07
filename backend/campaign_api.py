@@ -123,7 +123,7 @@ def save_product(product: Product, request: Request):
 
 def build(job, product, images, lines, holiday=False):
     try:
-        if not holiday and not product.get("story"):
+        if not holiday and not product.get("story") and not product.get("hooks"):
             from backend import viral_hooks
             written = viral_hooks.write(product, earlier_hooks(job))
             if written:

@@ -313,6 +313,11 @@ class Store(BaseModel):
     link: str = Field(min_length=12, max_length=300, pattern=r"^https://[^\s<>\"']+$")     # the page where the guide is sold
 
 
+class Openings(BaseModel):
+    """Spoken opening lines for the guide's videos, written for the worried reader. They take turns, one per video."""
+    hooks: list[Annotated[str, Field(min_length=8, max_length=100, pattern=r"^[^\r\n]+$")]] = Field(min_length=1, max_length=6)
+
+
 class Topic(BaseModel):
     topic: str = Field(min_length=2, max_length=60, pattern=r"^[\w '&,-]+$")
 
@@ -416,13 +421,15 @@ def guide_pictures(guide):
     return pictures
 
 
-def video_product(guide, link):
-    """What the video maker says about the guide. Every word comes from the approved guide."""
+def video_product(guide, link, problem="", hooks=None):
+    """What the video maker says about the guide. The openings speak to the reader's problem; the rest comes from the guide."""
     tips = [section for section in guide["sections"] if section.get("steps") and not section.get("printable")]
     plan = guide["subtitle"].split(":")[-1].strip()
     return {"name": short(guide["title"], 80), "destination": link, "feature": short(plan[0].upper() + plan[1:], 120),
             "prompt": short("Start here: %s." % tips[0]["heading"].rstrip(".:"), 100) if tips else "",
-            "affiliate": False, "offer": ""}
+            "affiliate": False, "offer": "",
+            "hooks": list(hooks) if hooks else [short("Still asking yourself: %s" % problem.strip(), 100)] if problem.strip() else [],
+            "cover_text": short(guide["kicker"].capitalize(), 40) if guide.get("kicker") else ""}
 
 
 PROMISES = re.compile(r"\b(guarantee[ds]?|cures?|cured|miracle|never fails?|risk[- ]free|proven to|secret (trick|method|formula)|"
@@ -858,7 +865,7 @@ def market(idea_id: int, payload: Store, request: Request):
 
 
 @router.post("/api/v1/pdf-ideas/{idea_id}/video")
-def add_to_videos(idea_id: int, request: Request):
+def add_to_videos(idea_id: int, request: Request, payload: Optional[Openings] = None):
     """Add the guide on sale to the video maker's products, with its cover and printable pages as the pictures.
 
     This makes no video and posts nothing; the owner makes and posts videos in Owner Studio as for any product."""
@@ -870,8 +877,13 @@ def add_to_videos(idea_id: int, request: Request):
         if not guide or not row["store"] or editor(guide, row["problem"], row["review"], row["approved"], row["links"])["state"] != "approved":
             raise HTTPException(409, "Approve the guide and save its store link first. Nothing was changed.")
         with closing(campaign_api.database()) as products, products:
+            said = video_product(guide, row["store"], row["problem"], payload.hooks if payload else None)
+            if any(PROMISES.search(hook) or UNSOURCED.search(hook) for hook in said["hooks"]):
+                raise HTTPException(422, "An opening line makes a promise or quotes a number the guide cannot back. Nothing was changed.")
             if row["video"] and products.execute("SELECT 1 FROM products WHERE id=?", (row["video"],)).fetchone():
-                return overview(db)                 # already there: never add the same guide twice
+                if payload:                         # already there: never add the same guide twice, only renew its openings
+                    products.execute("UPDATE products SET data=? WHERE id=?", (json.dumps(said), row["video"]))
+                return overview(db)
             key = uuid.uuid4().hex
             folder = campaign_api.root() / key
             folder.mkdir()
@@ -879,7 +891,7 @@ def add_to_videos(idea_id: int, request: Request):
                 for number, picture in enumerate(guide_pictures(guide)):
                     picture.thumbnail((1400, 1600))
                     picture.save(folder / ("%d.jpg" % number), quality=88)
-                products.execute("INSERT INTO products VALUES (?,?)", (key, json.dumps(video_product(guide, row["store"]))))
+                products.execute("INSERT INTO products VALUES (?,?)", (key, json.dumps(said)))
             except Exception:
                 shutil.rmtree(folder, ignore_errors=True)
                 raise HTTPException(502, "The guide's pictures could not be made. Nothing was added.")
