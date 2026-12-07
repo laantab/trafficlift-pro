@@ -174,6 +174,11 @@ def standards(payload, row):
     return missing
 
 
+def fit_pictures(body):
+    """Keep every picture inside the page: no picture may be wider than the column of writing."""
+    return re.sub(r"<img\b(?![^>]*\bstyle=)", '<img style="max-width:100%;height:auto;border-radius:8px"', body, flags=re.I)
+
+
 def website_key():
     return os.getenv("TRAFFICLIFT_WEBSITE_KEY", "").strip()
 
@@ -280,7 +285,7 @@ def save_draft(n: int, payload: Draft, request: Request):
         if missing:
             raise HTTPException(422, "The post does not meet your blog standards yet. It still needs: " + "; ".join(missing) + ".")
         db.execute("UPDATE blog_posts SET title=?, slug=?, description=?, body=?, image=?, status='ready', updated=? WHERE n=?",
-                   (payload.title, payload.slug, payload.description, payload.body, payload.image,
+                   (payload.title, payload.slug, payload.description, fit_pictures(payload.body), payload.image,
                     datetime.date.today().isoformat(), n))
         return overview(db)
 

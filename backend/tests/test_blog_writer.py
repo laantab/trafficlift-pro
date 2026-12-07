@@ -154,3 +154,9 @@ def test_a_draft_that_misses_the_blog_standards_is_refused_with_the_list(owner):
     assert blog_writer.standards(blog_writer.Draft(**draft(link)), {"question": "How do I make a family screen time agreement?", "link": link}) == []
     no_picture = owner.post("/api/v1/blog/2/draft", json=draft(link, image=None))
     assert no_picture.status_code == 422 and no_picture.json()["detail"].endswith("It still needs: a picture.")
+
+
+def test_pictures_are_kept_inside_the_page():
+    from backend import blog_writer
+    body = blog_writer.fit_pictures('<p><img src="a.jpg" alt="x"></p><p><img style="width:50%" src="b.jpg"></p>')
+    assert body.count("max-width:100%") == 1 and 'style="width:50%"' in body
