@@ -1,6 +1,6 @@
 # Instagram Reels handoff
 
-December 7, 2026, Pacific time. Code is on the branch `instagram-reels`. It is **not** on `main` and **not** live. Nothing has been set up at Meta or on Render yet.
+December 7, 2026, Pacific time. The code is on `main` and live on Render (commit `ae85ea5`), but Instagram posting is **off**: there is no posting key yet, so nothing can post.
 
 ## What was built
 
@@ -33,12 +33,18 @@ The first version used "Instagram Login" (its own sign-in, `graph.instagram.com`
 - Login configuration "Instagram API (Unified Login)", ID `1761825312392199`, made from Meta's template. It includes more permissions than posting needs (ads, messages, comments).
 - `laantab1` added as Instagram Tester and the invite accepted. Its account number is `17841411217180618`.
 
+## Where it stopped (December 7, late afternoon)
+
+- `INSTAGRAM_ACCOUNT_ID` is set on Render to `17841411217180618` (`laantab1`). `INSTAGRAM_ACCESS_TOKEN` is not set.
+- Meta would not give `laantab1` a key. Adding it to the Automated Media Group LLC portfolio fails with: "This Instagram profile is in another business portfolio that has a restriction, so it can't be added." Nobody has identified that other portfolio.
+- The fallback was his second account, `4yourhealthnow`. He could not sign in to it: he does not know the password and the reset did not go through (Instagram asked for an "I'm not a robot" check, then he reported it said it could not reset).
+- What is needed to finish: one Instagram professional account that can be added to the portfolio. Then add it as Instagram Tester, accept the invite, click Generate token, put the key and that account's number on Render.
+
 ## Still to do before it works
 
 1. In the Meta app, Use cases, Customize, API setup with Unified login, section 2: click "Generate token" next to `laantab1`. Lonnie copies it; it is a secret.
 2. On Render, add `INSTAGRAM_ACCESS_TOKEN` (the key) and `INSTAGRAM_ACCOUNT_ID` = `17841411217180618`. `RENDER_EXTERNAL_URL` is set by Render and is used as the site's public address; `TRAFFICLIFT_PUBLIC_URL` overrides it.
-3. Merge `instagram-reels` to `main` (Render deploys by itself).
-4. Send one test Reel and look at it on the profile. Then tick the Instagram box in Autopilot, and turn on the daily plan with `POST /api/v1/growth/instagram/settings {"auto": true}`.
+3. Send one test Reel and look at it on the profile. Then tick the Instagram box in Autopilot, and turn on the daily plan with `POST /api/v1/growth/instagram/settings {"auto": true}`.
 
 ## Not verified
 
