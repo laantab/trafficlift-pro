@@ -11,6 +11,7 @@ import secrets
 import sqlite3
 import threading
 import time
+import uuid
 from contextlib import closing
 from pathlib import Path
 from urllib.parse import urlencode
@@ -176,6 +177,27 @@ def disconnect():
     store.pop("facebook", "owner")
     store.pop("facebook", "pending_pages")
     return {"connected": False}
+
+
+@router.post("/campaign/{job}", dependencies=[Depends(owner)])
+def post_campaign(job: uuid.UUID):
+    """Send one finished, editor-checked campaign video to the Facebook Page as a Reel, once."""
+    import json
+    import zipfile
+    from backend.campaign_editor import verified
+    if not page():
+        raise HTTPException(409, "Connect your Facebook Page first. Nothing was posted.")
+    folder = campaign_api.root() / job.hex
+    with closing(campaign_api.database()) as db:
+        row = db.execute("SELECT product FROM jobs WHERE id=? AND status='ready'", (job.hex,)).fetchone()
+        saved = db.execute("SELECT data FROM products WHERE id=?", (row["product"],)).fetchone() if row else None
+    if not row or not verified(folder, "video") or not verified(folder, "kit"):
+        raise HTTPException(409, "This campaign needs a verified video. Create a new campaign.")
+    with zipfile.ZipFile(folder / "campaign.zip") as archive:
+        caption = archive.read("facebook-reels.txt").decode()
+    title = json.loads(saved["data"])["name"] if saved else campaign_api.HOLIDAY["name"]
+    queue("campaign", job.hex, title, caption, folder / "video.mp4", when=time.time() + 60)
+    return {"state": status_for("campaign", job.hex)}
 
 
 def queue(source, identifier, title, description, video_path, when=None):

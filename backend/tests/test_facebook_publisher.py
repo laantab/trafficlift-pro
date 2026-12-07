@@ -128,3 +128,37 @@ def test_owner_connects_and_selects_page(tmp_path, monkeypatch):
         picked = client.post("/api/v1/facebook/page", json={"page_id": "999"})
         assert picked.status_code == 200 and picked.json()["page_name"] == "Intelligent innovation solutions"
     assert fb.page() == {"id": "999", "name": "Intelligent innovation solutions", "access_token": "page-token"}
+
+
+def test_one_finished_campaign_video_goes_to_the_page_once_and_only_when_verified(tmp_path, monkeypatch):
+    import json
+    import uuid
+    import zipfile
+    from fastapi import HTTPException
+    import pytest
+    from backend import campaign_api, campaign_editor
+    monkeypatch.setenv("TRAFFICLIFT_VIDEO_DIR", str(tmp_path))
+    monkeypatch.setenv("TRAFFICLIFT_PUBLISHING_KEY", Fernet.generate_key().decode())
+    monkeypatch.setattr(campaign_api.studio, "storage", lambda: tmp_path)
+    job = uuid.uuid4()
+    with pytest.raises(HTTPException) as refused:
+        fb.post_campaign(job)
+    assert refused.value.status_code == 409 and "Connect" in refused.value.detail            # no Page yet
+    fb.store.put("facebook", "owner", {"id": "999", "name": "Keep It Real Now", "access_token": "page-token"})
+    folder = campaign_api.root() / job.hex
+    folder.mkdir()
+    (folder / "video.mp4").write_bytes(b"video")
+    with zipfile.ZipFile(folder / "campaign.zip", "w") as archive:
+        archive.writestr("facebook-reels.txt", "Your 9-year-old says they hate reading?\nhttps://payhip.com/b/abcde")
+    with campaign_api.database() as db:
+        db.execute("INSERT INTO products VALUES ('p1',?)", (json.dumps({"name": "Raising a Reader at 9"}),))
+        db.execute("INSERT INTO jobs VALUES (?,?,?,?)", (job.hex, "p1", 0, "ready"))
+    with pytest.raises(HTTPException) as unchecked:
+        fb.post_campaign(job)
+    assert "verified video" in unchecked.value.detail                                         # the editor has not signed it
+    (folder / "editorial.json").write_text(json.dumps({"version": 1, "video": campaign_editor.digest(folder / "video.mp4"),
+                                                        "kit": campaign_editor.digest(folder / "campaign.zip")}))
+    assert fb.post_campaign(job) == {"state": "scheduled"} and fb.post_campaign(job) == {"state": "scheduled"}
+    with fb.database() as db:
+        rows = db.execute("SELECT title, description FROM reels WHERE source='campaign'").fetchall()
+    assert len(rows) == 1 and rows[0]["title"] == "Raising a Reader at 9" and rows[0]["description"].endswith("/b/abcde")
