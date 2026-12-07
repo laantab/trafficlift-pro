@@ -12,6 +12,8 @@
   if (!/^[0-9]{1,9}$/.test(id)) return say('This link is missing its guide.');
   if (!window.opener) return say('Open this from the Payhip product page.');
   try {
+    // Unlock the owner area on this device first, the same way the PDF Ideas page does.
+    await fetch('/api/v1/owner-device/enter', { method: 'POST', credentials: 'same-origin', cache: 'no-store' }).catch(() => {});
     const get = name => fetch('/api/v1/pdf-ideas/' + id + '/' + name, { credentials: 'same-origin', cache: 'no-store' });
     const [file, picture] = await Promise.all([get('guide.pdf'), get('cover.jpg')]);
     if (file.status === 401 || picture.status === 401) return say('Unlock the owner area in TrafficLift first, then try again.');
