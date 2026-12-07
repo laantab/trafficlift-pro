@@ -284,3 +284,35 @@ def test_search_phrases_go_on_the_cover_into_the_file_details_and_are_checked():
     assert file.metadata.author == "Keep It Real Now" and "toddler bedtime routine" in file.metadata["/Keywords"]
     plain = {c["name"]: c for c in pdf_ideas.editor_checks(good_guide(), problem)}["Main search phrase is on the cover"]
     assert plain["ok"] and plain["detail"] == "No search phrases listed"
+
+
+def test_market_it_drafts_posts_only_for_an_approved_guide_and_posts_nothing(owner):
+    owner.post("/api/v1/pdf-ideas/find", json={"topic": "Parenting"})
+    idea = owner.get("/api/v1/pdf-ideas").json()["ideas"][0]["id"]
+    owner.post("/api/v1/pdf-ideas/%d/save" % idea)
+    guide = good_guide()
+    guide["sections"].append({"heading": "Printable: bedtime chart", "body": ["Tick each box every night this week."],
+                              "checklist": ["Teeth", "Story"], "printable": True})
+    owner.post("/api/v1/pdf-ideas/%d/guide" % idea, json=guide)
+    link = {"link": "https://payhip.com/b/abcde"}
+    assert owner.post("/api/v1/pdf-ideas/%d/market" % idea, json=link).status_code == 409        # not approved yet
+    owner.post("/api/v1/pdf-ideas/%d/review" % idea, json={"verdict": "pass"})
+    assert owner.post("/api/v1/pdf-ideas/%d/approve" % idea).status_code == 200
+    assert owner.post("/api/v1/pdf-ideas/%d/market" % idea, json={"link": "http://not-safe"}).status_code == 422
+    saved = owner.post("/api/v1/pdf-ideas/%d/market" % idea, json=link).json()["saved"][0]
+    kit = saved["market"]
+    assert kit["thread"][0].endswith("\U0001F9F5") and "toddler" in kit["thread"][0]
+    assert kit["thread"][1] == "Step 1: Getting the room right. Do one small thing about the room tonight." and len(kit["thread"]) == 5
+    assert kit["thread"][-1].endswith(link["link"]) and "1 printable page," in kit["thread"][-1]
+    assert all(len(post) <= 280 for post in kit["thread"])
+    assert kit["pin"]["link"] == link["link"] and len(kit["pin"]["title"]) <= 100 and len(kit["pin"]["description"]) <= 500
+    assert kit["blog"]["status"] == "to write" and kit["blog"]["title"].startswith("How to get my toddler")
+    owner.post("/api/v1/pdf-ideas/%d/market" % idea, json=link)                                  # asking twice adds one post, not two
+    posts = [post for post in owner.get("/api/v1/blog").json()["posts"] if post["link"] == link["link"]]
+    assert len(posts) == 1
+
+
+def test_marketing_words_are_cut_on_whole_sentences_or_words():
+    assert pdf_ideas.short("One. Two is a much longer sentence that will not fit here at all.", 30).endswith("…")
+    assert pdf_ideas.short("A fairly long first sentence. Second one runs past the limit.", 40) == "A fairly long first sentence."
+    assert pdf_ideas.blog_title("How do I get my 9 year old to read?", 7) == "How to get my 9 year old to read: 7 Things to Try This Week"

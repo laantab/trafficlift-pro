@@ -34,6 +34,7 @@ import io
 import json
 import os
 import re
+import sqlite3
 from pathlib import Path
 from typing import Annotated, Literal, Optional
 from urllib.parse import urlparse
@@ -76,7 +77,7 @@ def database():
     db.execute("""CREATE TABLE IF NOT EXISTS pdf_ideas (id INTEGER PRIMARY KEY AUTOINCREMENT, topic TEXT NOT NULL,
         problem TEXT NOT NULL, score INTEGER NOT NULL, sources TEXT NOT NULL, status TEXT NOT NULL, guide TEXT, made TEXT)""")
     have = {row["name"] for row in db.execute("PRAGMA table_info(pdf_ideas)")}
-    for column in ("proof", "review", "approved", "links"):
+    for column in ("proof", "review", "approved", "links", "store"):
         if column not in have:
             db.execute("ALTER TABLE pdf_ideas ADD COLUMN %s TEXT" % column)
     return db
@@ -243,13 +244,15 @@ def find_ideas(topic):
 
 def overview(db):
     rows = []
-    for row in db.execute("SELECT id, topic, problem, score, sources, status, guide, proof, review, approved, links "
-                          "FROM pdf_ideas ORDER BY score DESC, id"):
+    for row in db.execute("SELECT id, topic, problem, score, sources, status, guide, proof, review, approved, links, store "
+                          "FROM pdf_ideas ORDER BY score DESC, id").fetchall():
         idea = dict(row)
         idea["sources"], idea["proof"] = json.loads(idea["sources"]), json.loads(idea["proof"] or "[]")
         guide, review, approved, links = idea.pop("guide"), idea.pop("review"), idea.pop("approved"), idea.pop("links")
         idea["title"] = json.loads(guide)["title"] if guide else None
         idea["editor"] = editor(json.loads(guide), idea["problem"], review, approved, links) if guide else None
+        sold = idea["store"] and idea["editor"] and idea["editor"]["state"] == "approved"
+        idea["market"] = market_kit(json.loads(guide), idea["problem"], idea["store"], blog_post(db, idea["store"])) if sold else None
         rows.append(idea)
     return {"topics": TOPICS, "writer": bool(writer_key()),
             "ideas": [idea for idea in rows if idea["status"] == "new"],
@@ -304,6 +307,10 @@ class Review(BaseModel):
     notes: list[Annotated[str, Field(min_length=3, max_length=500)]] = Field(default_factory=list, max_length=20)
 
 
+class Store(BaseModel):
+    link: str = Field(min_length=12, max_length=300, pattern=r"^https://[^\s<>\"']+$")     # the page where the guide is sold
+
+
 class Topic(BaseModel):
     topic: str = Field(min_length=2, max_length=60, pattern=r"^[\w '&,-]+$")
 
@@ -329,6 +336,56 @@ def write_guide(problem):
         return Guide.model_validate_json(reply.choices[0].message.content or "")
     except ValidationError as error:
         raise ValueError("unusable draft") from error
+
+
+def short(text, limit):
+    """The text cut to fit, ending on a whole sentence when one fits and on a whole word when not."""
+    text = " ".join(text.split())
+    if len(text) <= limit:
+        return text
+    cut = text[:limit]
+    stop = max(cut.rfind(". "), cut.rfind("? "), cut.rfind("! "))
+    return cut[:stop + 1] if stop > limit // 2 else cut[:limit - 1].rsplit(" ", 1)[0].rstrip(",;:") + "…"
+
+
+def blog_title(problem, count):
+    """A blog headline that keeps the words people search for and promises a number of things to try."""
+    start = re.sub(r"^how (do|can|should|would) (i|you|we)\b", "How to", problem.strip().rstrip("?."), flags=re.I)
+    return short("%s: %d Things to Try This Week" % (start[0].upper() + start[1:], count), 120)
+
+
+def blog_post(db, link):
+    """Where the Blog Writer stands on the post that points to this store link, or None when there is none."""
+    try:
+        row = db.execute("SELECT n, title, status, url FROM blog_posts WHERE link=? ORDER BY n LIMIT 1", (link,)).fetchone()
+    except sqlite3.OperationalError:
+        return None
+    return dict(row) if row else None
+
+
+def market_kit(guide, problem, link, blog=None):
+    """Ready-to-post marketing for a guide on sale: an X thread, a Pinterest pin and where its blog post stands.
+
+    Every word comes from the approved guide, so nothing here says more than the editor already passed."""
+    tips = [section for section in guide["sections"] if section.get("steps") and not section.get("printable")][:3]
+    pages = sum(1 for section in guide["sections"] if section.get("printable"))
+    question = problem.strip()
+    question += "" if question[-1] in "?.!" else "?"
+    thread = [short("%s Here is where to start. \U0001F9F5" % question, 280)]
+    thread += [short("Step %d: %s. %s" % (number, section["heading"].rstrip(".:"), section["steps"][0]), 280)
+               for number, section in enumerate(tips, 1)]
+    thread.append(short("The full plan%s is in my guide, %s:" % (", with %d printable page%s," % (pages, "" if pages == 1 else "s")
+                                                                 if pages else "", guide["title"]), 280 - len(link) - 1) + " " + link)
+    if blog and blog.get("url"):
+        thread.append("More free tips are on the blog: " + blog["url"])
+    words_line = ", ".join(guide.get("keywords") or [])
+    pin = {"title": short("%s: %s" % (guide["title"], guide["subtitle"].split(":")[0]), 100),
+           "description": short(" ".join(part for part in (
+               question, guide["subtitle"][0].upper() + guide["subtitle"][1:].rstrip(".") + ".",
+               "Includes %d printable page%s." % (pages, "" if pages == 1 else "s") if pages else "",
+               "Topics: %s." % words_line if words_line else "") if part), 500),
+           "link": link}
+    return {"thread": thread, "pin": pin, "blog": blog}
 
 
 PROMISES = re.compile(r"\b(guarantee[ds]?|cures?|cured|miracle|never fails?|risk[- ]free|proven to|secret (trick|method|formula)|"
@@ -736,6 +793,30 @@ def approve(idea_id: int, request: Request):
         if state == "waiting":
             raise HTTPException(409, "The Editor-in-Chief has not reviewed this guide yet. Nothing was approved.")
         db.execute("UPDATE pdf_ideas SET approved=? WHERE id=?", (datetime.date.today().isoformat(), idea_id))
+        return overview(db)
+
+
+@router.post("/api/v1/pdf-ideas/{idea_id}/market")
+def market(idea_id: int, payload: Store, request: Request):
+    """Record where an approved guide is sold, put its blog post on the Blog Writer's list and draft its posts.
+
+    Nothing is posted anywhere: this only prepares the words for the owner to read."""
+    studio.video_guard(request)
+    from backend import blog_writer
+    with closing(blog_writer.database()) as blog, blog:
+        pass                                    # make sure the Blog Writer's list exists
+    with closing(database()) as db, db:
+        row = find(db, idea_id)
+        guide = json.loads(row["guide"]) if row["guide"] else None
+        if not guide or editor(guide, row["problem"], row["review"], row["approved"], row["links"])["state"] != "approved":
+            raise HTTPException(409, "Approve the guide for sale first. Nothing was changed.")
+        db.execute("UPDATE pdf_ideas SET store=? WHERE id=?", (payload.link, idea_id))
+        if not blog_post(db, payload.link):
+            count = sum(1 for section in guide["sections"] if section.get("steps") and not section.get("printable")) or 5
+            question = short(row["problem"], 160)
+            db.execute("INSERT INTO blog_posts (n, question, title, product, link, status) "
+                       "SELECT COALESCE(MAX(n),0)+1,?,?,?,?,'to write' FROM blog_posts",
+                       (question, blog_title(question, min(count, 7)), guide["title"], payload.link))
         return overview(db)
 
 

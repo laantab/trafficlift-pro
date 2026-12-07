@@ -86,9 +86,37 @@ function card(idea,writer){
   box.append(ed);
   if(stage==='ready'){ed.append(text('p','You are the publisher. Read the draft yourself before you approve it.','muted'));
    box.append(button('Approve for sale','',act(idea,'approve','Approved. The PDF no longer says DRAFT.'),'Approving…'))}
+  if(stage==='approved')box.append(marketing(idea));
  }
  box.append(button(idea.status==='new'?'Skip':'Remove','plain',act(idea,'drop'),'Removing…'));
  return box;
+}
+function copy(label,value){
+ const b=text('button',label,'plain');b.type='button';
+ b.onclick=async()=>{try{await navigator.clipboard.writeText(value);b.textContent='Copied';setTimeout(()=>b.textContent=label,1500)}catch(x){say('Copying is blocked in this browser. Select the words and copy them yourself.')}};
+ return b;
+}
+function marketing(idea){
+ const m=document.createElement('div');m.className='editor';m.append(text('h3','Market it'));
+ const link=document.createElement('input');link.type='url';link.placeholder='https://payhip.com/b/…';link.value=idea.store||'';link.setAttribute('aria-label','Store link for this guide');
+ const save=()=>button(idea.market?'Change the store link':'Market it','',async()=>{
+  if(!/^https:\/\/\S+$/.test(link.value.trim()))throw Error('Paste the full store link first. It starts with https://');
+  render(await api('/api/v1/pdf-ideas/'+idea.id+'/market',{link:link.value.trim()}));say('The posts are drafted below. Nothing has been posted.',false)},'Drafting…');
+ if(!idea.market){m.append(text('p','Paste the link where this guide is sold. You get an X thread, a Pinterest pin and a blog post on the Blog Writer’s list.','muted'),link,save());return m}
+ const k=idea.market;
+ m.append(text('p','Drafts only. Nothing is posted until you say so. Tell Claude “post the thread” or “make the pin”.','muted'));
+ m.append(text('strong','X thread'));
+ const posts=document.createElement('ol');
+ k.thread.forEach(post=>{const li=text('li',post+' ');li.append(copy('Copy',post));posts.append(li)});
+ m.append(posts,copy('Copy the whole thread',k.thread.map((post,i)=>(i+1)+'. '+post).join('\n\n')));
+ m.append(text('strong','Pinterest pin'),text('p','Title: '+k.pin.title),text('p','Description: '+k.pin.description),text('p','Link: '+k.pin.link));
+ const pic=text('a','Open the cover picture for the pin');pic.href='/api/v1/pdf-ideas/'+idea.id+'/cover.jpg';pic.target='_blank';
+ m.append(pic,copy('Copy the pin title',k.pin.title),copy('Copy the pin description',k.pin.description));
+ m.append(text('strong','Blog post'));
+ const b=k.blog,blog=text('p',!b?'Not on the list yet.':b.status==='published'?'On the website: ':b.status==='ready'?'Written and waiting for your OK in the Blog Writer: “'+b.title+'”. ':'On the Blog Writer’s list, not written yet: “'+b.title+'”. Tell Claude “write my blog posts”. ');
+ if(b){const a=text('a',b.status==='published'&&b.url?b.url:'Open the Blog Writer');a.href=b.status==='published'&&b.url?b.url:'/blog';a.target='_blank';blog.append(a)}
+ m.append(blog,text('p','Store link','muted'),link,save());
+ return m;
 }
 const missed={google:'the Google check',reddit:'the Reddit comment count',shops:'the shop check'};
 function render(d){
