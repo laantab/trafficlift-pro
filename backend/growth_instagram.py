@@ -94,8 +94,8 @@ def read(request: Request):
         rows = [dict(row) for row in db.execute("SELECT * FROM instagram_reels ORDER BY day")]
     reels = [{"day": row["day"], "video": row["video"], "topic": growth.entry(row["day"])["topic"],
               "state": instagram_publisher.status_for("growth", row["video"]) or "unknown"} for row in rows]
-    return {"configured": instagram_publisher.configured(), "connected": bool(found),
-            "username": (found or {}).get("username"), "auto": auto, "reels": reels}
+    return {"configured": bool(found), "connected": bool(found),
+            "username": instagram_publisher.username() or None, "auto": auto, "reels": reels}
 
 
 class Auto(BaseModel):

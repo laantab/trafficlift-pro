@@ -1,14 +1,15 @@
 """Instagram Reels. Owner-approved posts only, mirroring the Facebook flow.
 
-One Instagram professional account, connected once with Instagram's own login
-(no Facebook Page needed). Posting reuses the same rendered vertical video and
-caption already made for the other networks; nothing here generates or edits media.
+One Instagram professional account, set up once in the Meta app dashboard
+("API setup with Unified login"). Meta gives that account a posting key that
+does not expire, and the key and the account's number are kept in this site's
+private settings. Posting reuses the same rendered vertical video and caption
+already made for the other networks; nothing here generates or edits media.
 
-Instagram does not accept an upload from this server. It fetches the video from
-a web address instead, so each Reel gets a private, hard-to-guess address that
-only works while that Reel is being sent.
+Instagram does not take the video from this server directly. It fetches the
+video from a web address instead, so each Reel gets a private, hard-to-guess
+address that only works while that Reel is being sent.
 """
-import hashlib
 import logging
 import os
 import secrets
@@ -18,14 +19,12 @@ import time
 import uuid
 from contextlib import closing
 from pathlib import Path
-from urllib.parse import urlencode
 
 import requests
 from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import FileResponse, RedirectResponse
+from fastapi.responses import FileResponse
 
 from backend import ad_results, campaign_api
-from backend import publishing_store as store
 from backend.photo_video_api import video_guard
 
 router = APIRouter(prefix="/api/v1/instagram")
@@ -33,19 +32,11 @@ stop = threading.Event()
 worker = None
 log = logging.getLogger(__name__)
 
-API = "https://graph.instagram.com/v25.0/"
-AUTH_URL = "https://www.instagram.com/oauth/authorize"
-CODE_URL = "https://api.instagram.com/oauth/access_token"
-LONG_URL = "https://graph.instagram.com/access_token"
-REFRESH_URL = "https://graph.instagram.com/refresh_access_token"
-COOKIE = "trafficlift_instagram_oauth"
-CALLBACK = "/api/v1/instagram/callback"
-# The first lets TrafficLift read the account's name; the second lets it publish Reels.
-SCOPES = ("instagram_business_basic", "instagram_business_content_publish")
+# Unified login keys work on Facebook's address, not graph.instagram.com.
+API = "https://graph.facebook.com/v26.0/"
 MISSING = "Instagram publishing needs a connected account."
 CAPTION_LIMIT = 2200
-# A long-lived token lasts 60 days. Renew it once it has under 20 days left.
-RENEW_BEFORE = 20 * 86400
+names = {}
 
 
 def owner(request: Request):
@@ -64,47 +55,35 @@ def database():
     return db
 
 
-def app_keys():
-    """Instagram app ID and secret, kept in the deployment's private settings."""
-    app_id, secret = os.getenv("INSTAGRAM_APP_ID", ""), os.getenv("INSTAGRAM_APP_SECRET", "")
-    return (app_id, secret) if app_id and secret else None
-
-
 def public_url():
     """This site's public address, which Instagram uses to fetch the video."""
     return (os.getenv("TRAFFICLIFT_PUBLIC_URL") or os.getenv("RENDER_EXTERNAL_URL") or "").rstrip("/")
 
 
-def configured():
-    return bool(app_keys()) and bool(os.getenv("TRAFFICLIFT_PUBLISHING_KEY")) and bool(public_url())
-
-
 def account():
-    """The connected Instagram account: id, username, access token and its expiry."""
-    return store.get("instagram", "owner")
+    """The Instagram account to post to and its posting key, or None when not set up."""
+    token = os.getenv("INSTAGRAM_ACCESS_TOKEN", "").strip()
+    number = os.getenv("INSTAGRAM_ACCOUNT_ID", "").strip()
+    if not token or not number.isdigit() or not public_url():
+        return None
+    return {"id": number, "access_token": token}
 
 
-def fresh_account():
-    """The connected account, with its token renewed when it is getting old."""
+def username():
+    """The connected account's name, asked for once. Empty when it cannot be read."""
     grant = account()
-    if not grant or grant.get("expires_at", 0) - time.time() > RENEW_BEFORE:
-        return grant
-    try:
-        response = requests.get(REFRESH_URL, params={"grant_type": "ig_refresh_token",
-                                "access_token": grant["access_token"]}, timeout=30, allow_redirects=False)
-        response.raise_for_status()
-        renewed = response.json()
-        grant = {**grant, "access_token": renewed["access_token"],
-                 "expires_at": time.time() + int(renewed.get("expires_in", 60 * 86400))}
-        store.put("instagram", "owner", grant)
-    except (requests.RequestException, KeyError, ValueError):
-        # The current token may still work. If it does not, the post fails and says so.
-        log.warning("Instagram token could not be renewed.")
-    return grant
+    if not grant:
+        return ""
+    if grant["id"] not in names:
+        try:
+            names[grant["id"]] = api("GET", grant["id"], params={"fields": "username"}).get("username", "")
+        except (requests.RequestException, HTTPException, ValueError):
+            return ""
+    return names[grant["id"]]
 
 
 def api(method, path, **kwargs):
-    grant = fresh_account()
+    grant = account()
     if not grant:
         raise HTTPException(503, MISSING)
     params = kwargs.pop("params", {})
@@ -112,6 +91,7 @@ def api(method, path, **kwargs):
     response = requests.request(method, API + path, params=params, timeout=30,
                                 allow_redirects=False, **kwargs)
     if response.status_code >= 400:
+        # The reply names what Instagram objected to. It does not contain the key.
         log.warning("Instagram refused %s %s: %s %s", method, path.split("/")[-1],
                     response.status_code, response.text[:600])
     response.raise_for_status()
@@ -121,80 +101,7 @@ def api(method, path, **kwargs):
 @router.get("/status", dependencies=[Depends(owner)])
 def status():
     grant = account()
-    return {"configured": configured(), "connected": bool(grant),
-            "username": grant.get("username") if grant else None}
-
-
-@router.get("/connect", dependencies=[Depends(owner)])
-def connect(request: Request):
-    """Send the signed-in owner to Instagram's own permission screen."""
-    keys = app_keys()
-    if not keys:
-        raise HTTPException(503, "Instagram connection is awaiting server setup.")
-    state, browser = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
-    store.put("instagram", "pending", {"state": hashlib.sha256(state.encode()).hexdigest(),
-              "browser": hashlib.sha256(browser.encode()).hexdigest(), "expires_at": time.time() + 600})
-    url = AUTH_URL + "?" + urlencode({
-        "client_id": keys[0], "redirect_uri": str(request.base_url).rstrip("/") + CALLBACK,
-        "response_type": "code", "scope": ",".join(SCOPES), "state": state})
-    response = RedirectResponse(url, status_code=303, headers={"Cache-Control": "no-store"})
-    response.set_cookie(COOKIE, browser, httponly=True, secure=True, samesite="lax", max_age=600, path=CALLBACK)
-    return response
-
-
-@router.get("/callback")
-def callback(request: Request, state: str = "", code: str = "", error: str = ""):
-    # Keep the one-time code out of the access log.
-    request.scope["query_string"] = b""
-    request.scope["raw_path"] = request.url.path.encode()
-    keys = app_keys()
-    if not keys:
-        raise HTTPException(503, "Instagram connection is awaiting server setup.")
-    pending = store.pop("instagram", "pending")
-    browser = request.cookies.get(COOKIE, "")
-    # Instagram may add "#_" to the end of what it sends back.
-    state, code = state.removesuffix("#_"), code.removesuffix("#_")
-    if (not pending or not state or len(state) > 128 or not browser or pending["expires_at"] < time.time()
-            or not secrets.compare_digest(pending["state"], hashlib.sha256(state.encode()).hexdigest())
-            or not secrets.compare_digest(pending["browser"], hashlib.sha256(browser.encode()).hexdigest())):
-        raise HTTPException(400, "Instagram connection request expired. Connect again from Owner Studio.")
-    if error or not code or len(code) > 4096:
-        raise HTTPException(400, "Instagram connection was declined. Connect again when ready.")
-    redirect_uri = str(request.base_url).rstrip("/") + CALLBACK
-    try:
-        short = requests.post(CODE_URL, data={
-            "client_id": keys[0], "client_secret": keys[1], "grant_type": "authorization_code",
-            "redirect_uri": redirect_uri, "code": code}, timeout=30, allow_redirects=False)
-        short.raise_for_status()
-        answer = short.json()
-        # Instagram has returned this both bare and wrapped in a one-item "data" list.
-        answer = (answer.get("data") or [answer])[0]
-        long = requests.get(LONG_URL, params={
-            "grant_type": "ig_exchange_token", "client_secret": keys[1],
-            "access_token": answer["access_token"]}, timeout=30, allow_redirects=False)
-        long.raise_for_status()
-        token = long.json()
-        me = requests.get(API + "me", params={"fields": "user_id,username",
-                          "access_token": token["access_token"]}, timeout=30, allow_redirects=False)
-        me.raise_for_status()
-        profile = me.json()
-        grant = {"id": str(profile["user_id"]), "username": profile.get("username", ""),
-                 "access_token": token["access_token"],
-                 "expires_at": time.time() + int(token.get("expires_in", 60 * 86400))}
-    except (requests.RequestException, KeyError, ValueError, IndexError, TypeError):
-        raise HTTPException(502, "Instagram did not complete the connection. Connect again.")
-    store.put("instagram", "owner", grant)
-    start()
-    response = RedirectResponse("/owner?instagram=connected", status_code=303,
-                                headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
-    response.delete_cookie(COOKIE, path=CALLBACK)
-    return response
-
-
-@router.post("/disconnect", dependencies=[Depends(owner)])
-def disconnect():
-    store.pop("instagram", "owner")
-    return {"connected": False}
+    return {"configured": bool(grant), "connected": bool(grant), "username": username() or None}
 
 
 @router.get("/media/{token}.mp4", include_in_schema=False)
@@ -258,7 +165,7 @@ def publish(row):
     media_file = Path(row["video_path"])
     if not media_file.is_file():
         raise ValueError("Media changed")
-    grant = fresh_account()
+    grant = account()
     base = public_url()
     if not grant or not base:
         raise ValueError("No connected account")
@@ -283,7 +190,7 @@ def publish(row):
         link = api("GET", media_id, params={"fields": "permalink"}).get("permalink", "")
     except requests.RequestException:
         pass
-    change(row, "published", media_id, link or "https://www.instagram.com/" + grant.get("username", ""))
+    change(row, "published", media_id, link or "https://www.instagram.com/" + username())
 
 
 def tick():
@@ -330,7 +237,7 @@ def run():
 @router.on_event("startup")
 def start():
     global worker
-    if app_keys() and (not worker or not worker.is_alive()):
+    if account() and (not worker or not worker.is_alive()):
         with closing(database()) as db, db:
             db.execute("UPDATE reels SET state='scheduled',token='' WHERE state='uploading'")
             db.execute("UPDATE reels SET state='check profile',token='' WHERE state='submitting'")

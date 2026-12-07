@@ -221,7 +221,6 @@ async function loadAuto(){
    try{
      const ig=await api('/api/v1/instagram/status');const line=el('igLine');line.replaceChildren();
      if(ig.connected)line.textContent='Instagram is connected'+(ig.username?' as @'+ig.username:'')+'.';
-     else if(ig.configured){const link=document.createElement('a');link.href='/api/v1/instagram/connect';link.textContent='Connect your Instagram account';line.append('Instagram is not connected yet. ',link,'.')}
      else line.textContent='Instagram posting is not set up on this site yet.';
      el('autoInstagram').disabled=!ig.connected;
    }catch(e){el('igLine').textContent=''}

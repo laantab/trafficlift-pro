@@ -1,6 +1,5 @@
-"""Instagram Reels go out once, through Instagram's own login. No network."""
+"""Instagram Reels go out once, with the posting key kept in private settings. No network."""
 import json
-import time
 import uuid
 import zipfile
 from datetime import datetime, timezone
@@ -14,8 +13,7 @@ from backend import autopilot, campaign_api, campaign_editor, growth_api, growth
 from backend import instagram_publisher as ig, pinterest_queue as pins
 from backend.campaign_editor import digest
 
-GRANT = {"id": "17841400000000000", "username": "laantab1", "access_token": "ig-token",
-         "expires_at": time.time() + 50 * 86400}
+GRANT = {"id": "17841400000000000", "access_token": "ig-token"}
 
 
 @pytest.fixture
@@ -26,13 +24,26 @@ def site(tmp_path, monkeypatch):
     monkeypatch.delenv("TRAFFICLIFT_HOSTED_VIDEO", raising=False)
     monkeypatch.setattr(ig.time, "sleep", lambda seconds: None)
     monkeypatch.setattr(ig, "start", lambda: None)
+    monkeypatch.delenv("INSTAGRAM_ACCESS_TOKEN", raising=False)
+    monkeypatch.delenv("INSTAGRAM_ACCOUNT_ID", raising=False)
+    ig.names.clear()
+    ig.names[GRANT["id"]] = "laantab1"
     video = tmp_path / "video.mp4"
     video.write_bytes(b"approved video")
     return video
 
 
-def test_reel_is_fetched_by_private_address_published_and_tracked_once(site, monkeypatch):
-    ig.store.put("instagram", "owner", dict(GRANT))
+@pytest.fixture
+def connect(monkeypatch):
+    """Put the posting key and account number in the private settings."""
+    def set_keys():
+        monkeypatch.setenv("INSTAGRAM_ACCESS_TOKEN", GRANT["access_token"])
+        monkeypatch.setenv("INSTAGRAM_ACCOUNT_ID", GRANT["id"])
+    return set_keys
+
+
+def test_reel_is_fetched_by_private_address_published_and_tracked_once(site, connect, monkeypatch):
+    connect()
     app = FastAPI()
     app.include_router(ig.router)
     client = TestClient(app)
@@ -74,8 +85,8 @@ def test_reel_is_fetched_by_private_address_published_and_tracked_once(site, mon
     assert calls.count(("POST", GRANT["id"] + "/media_publish")) == 1
 
 
-def test_a_video_instagram_rejects_fails_and_a_lost_confirmation_asks_for_a_look(site, monkeypatch):
-    ig.store.put("instagram", "owner", dict(GRANT))
+def test_a_video_instagram_rejects_fails_and_a_lost_confirmation_asks_for_a_look(site, connect, monkeypatch):
+    connect()
     outcome = {}
 
     def fake_api(method, path, **kwargs):
@@ -104,85 +115,51 @@ def test_a_video_instagram_rejects_fails_and_a_lost_confirmation_asks_for_a_look
     assert ig.status_for("campaign", "bad") == "scheduled"
 
 
-def test_owner_connects_with_instagram_login(site, monkeypatch):
-    from urllib.parse import parse_qs, urlsplit
-    monkeypatch.setenv("INSTAGRAM_APP_ID", "4321")
-    monkeypatch.setenv("INSTAGRAM_APP_SECRET", "test-secret")
-
-    class Response:
-        def __init__(self, data):
-            self.data = data
-
-        def raise_for_status(self):
-            pass
-
-        def json(self):
-            return self.data
-
-    def fake_post(url, data=None, **kwargs):
-        assert url == ig.CODE_URL and data["code"] == "c" and data["grant_type"] == "authorization_code"
-        assert data["redirect_uri"] == "https://testserver/api/v1/instagram/callback"
-        return Response({"data": [{"access_token": "short-token", "user_id": "55", "permissions": "x"}]})
-
-    def fake_get(url, params=None, **kwargs):
-        if url == ig.LONG_URL:
-            assert params["access_token"] == "short-token" and params["client_secret"] == "test-secret"
-            return Response({"access_token": "long-token", "token_type": "bearer", "expires_in": 5184000})
-        assert url == ig.API + "me" and params["access_token"] == "long-token"
-        return Response({"user_id": "17841400000000000", "username": "laantab1"})
-    monkeypatch.setattr(ig.requests, "post", fake_post)
-    monkeypatch.setattr(ig.requests, "get", fake_get)
-
+def test_status_shows_the_account_only_when_the_key_and_number_are_both_set(site, connect, monkeypatch):
     app = FastAPI()
     app.include_router(ig.router)
     app.dependency_overrides[ig.owner] = lambda: None
+    client = TestClient(app)
+    assert client.get("/api/v1/instagram/status").json() == {"configured": False, "connected": False, "username": None}
+    monkeypatch.setenv("INSTAGRAM_ACCESS_TOKEN", "ig-token")
+    assert ig.account() is None                                    # a key without the account number is not enough
+    monkeypatch.setenv("INSTAGRAM_ACCOUNT_ID", "not-a-number")
     assert ig.account() is None
-    with TestClient(app, base_url="https://testserver") as client:
-        assert client.get("/api/v1/instagram/status").json() == {"configured": True, "connected": False, "username": None}
-        first = client.get("/api/v1/instagram/connect", follow_redirects=False)
-        query = parse_qs(urlsplit(first.headers["location"]).query)
-        assert first.status_code == 303 and first.headers["location"].startswith(ig.AUTH_URL)
-        assert query["client_id"] == ["4321"] and "test-secret" not in first.headers["location"]
-        assert query["scope"] == ["instagram_business_basic,instagram_business_content_publish"]
-        assert client.get("/api/v1/instagram/callback", params={"state": "wrong", "code": "c"}).status_code == 400
-        again = client.get("/api/v1/instagram/connect", follow_redirects=False)
-        state = parse_qs(urlsplit(again.headers["location"]).query)["state"][0]
-        done = client.get("/api/v1/instagram/callback", params={"state": state, "code": "c#_"}, follow_redirects=False)
-        assert done.status_code == 303 and done.headers["location"] == "/owner?instagram=connected"
-        assert client.get("/api/v1/instagram/status").json()["username"] == "laantab1"
-    grant = ig.account()
-    assert grant["id"] == "17841400000000000" and grant["access_token"] == "long-token"
-    assert grant["expires_at"] > time.time() + 59 * 86400
+    connect()
+    assert client.get("/api/v1/instagram/status").json() == {"configured": True, "connected": True, "username": "laantab1"}
+    monkeypatch.delenv("TRAFFICLIFT_PUBLIC_URL")                   # Instagram could not fetch the video
+    monkeypatch.delenv("RENDER_EXTERNAL_URL", raising=False)
+    assert ig.account() is None
 
 
-def test_an_ageing_token_is_renewed_and_a_failed_renewal_keeps_the_old_one(site, monkeypatch):
-    ig.store.put("instagram", "owner", {**GRANT, "expires_at": time.time() + 5 * 86400})
+def test_the_posting_key_goes_to_facebooks_address_and_is_never_logged(site, connect, monkeypatch, caplog):
+    connect()
+    seen = {}
 
-    class Renewed:
+    class Refused:
+        status_code = 400
+        text = '{"error":{"message":"Unsupported post request"}}'
+
         def raise_for_status(self):
-            pass
+            raise ig.requests.HTTPError("400")
 
-        def json(self):
-            return {"access_token": "newer-token", "expires_in": 5184000}
-
-    def refuse(url, **kwargs):
-        raise ig.requests.ConnectionError("down")
-    monkeypatch.setattr(ig.requests, "get", refuse)
-    assert ig.fresh_account()["access_token"] == "ig-token"
-    monkeypatch.setattr(ig.requests, "get", lambda url, **kwargs: Renewed())
-    assert ig.fresh_account()["access_token"] == "newer-token"
-    assert ig.account()["expires_at"] > time.time() + 59 * 86400
-    monkeypatch.setattr(ig.requests, "get", refuse)                # fresh again: no renewal call is made
-    assert ig.fresh_account()["access_token"] == "newer-token"
+    def fake_request(method, url, params=None, **kwargs):
+        seen.update(url=url, token=params["access_token"])
+        return Refused()
+    monkeypatch.setattr(ig.requests, "request", fake_request)
+    with caplog.at_level("WARNING"), pytest.raises(ig.requests.HTTPError):
+        ig.api("POST", GRANT["id"] + "/media", params={"media_type": "REELS"})
+    assert seen["url"] == "https://graph.facebook.com/v26.0/" + GRANT["id"] + "/media" and seen["token"] == "ig-token"
+    assert "Unsupported post request" in caplog.text and "ig-token" not in caplog.text
 
 
-def test_one_finished_campaign_video_goes_out_once_and_only_when_verified(site, tmp_path, monkeypatch):
+def test_one_finished_campaign_video_goes_out_once_and_only_when_verified(site, connect, tmp_path, monkeypatch):
     monkeypatch.setattr(campaign_api.studio, "storage", lambda: tmp_path)
     job = uuid.uuid4()
     with pytest.raises(HTTPException) as refused:
         ig.post_campaign(job)
     assert refused.value.status_code == 409 and "Connect" in refused.value.detail
-    ig.store.put("instagram", "owner", dict(GRANT))
+    connect()
     folder = campaign_api.root() / job.hex
     folder.mkdir()
     (folder / "video.mp4").write_bytes(b"video")
@@ -208,12 +185,12 @@ def autopilot_setup(monkeypatch):
     monkeypatch.setattr(campaign_api, "build", lambda *a, **k: campaign_api.render_lock.release())
 
 
-def test_instagram_only_autopilot_queues_a_reel_with_the_instagram_caption(site, monkeypatch):
+def test_instagram_only_autopilot_queues_a_reel_with_the_instagram_caption(site, connect, monkeypatch):
     autopilot_setup(monkeypatch)
     with pytest.raises(HTTPException):                               # not connected yet
         autopilot.save(autopilot.Plan(product="holiday", time="09:00", zone="America/Los_Angeles", enabled=True,
                                       pinterest=False, youtube=False, instagram=True))
-    ig.store.put("instagram", "owner", dict(GRANT))
+    connect()
     after_nine = datetime(2026, 11, 26, 18, 30, tzinfo=timezone.utc)
     row = autopilot.save(autopilot.Plan(product="holiday", time="09:00", zone="America/Los_Angeles", enabled=True,
                                         pinterest=False, youtube=False, instagram=True), now=after_nine)[0]
@@ -245,7 +222,7 @@ def test_instagram_only_autopilot_queues_a_reel_with_the_instagram_caption(site,
     assert not plan["enabled"] and "Instagram did not confirm" in plan["note"]
 
 
-def test_plan_videos_reach_instagram_once_a_day_only_when_switched_on(site, tmp_path, monkeypatch):
+def test_plan_videos_reach_instagram_once_a_day_only_when_switched_on(site, connect, tmp_path, monkeypatch):
     monkeypatch.setattr(growth_api.studio, "storage", lambda: tmp_path)
     monkeypatch.setattr(growth_instagram.studio, "video_guard", lambda request: None)
 
@@ -262,7 +239,7 @@ def test_plan_videos_reach_instagram_once_a_day_only_when_switched_on(site, tmp_
     first = video(1)
     growth_instagram.after_video(1, first)                          # not connected
     assert ig.status_for("growth", first) is None and growth_instagram.read(None)["connected"] is False
-    ig.store.put("instagram", "owner", dict(GRANT))
+    connect()
     growth_instagram.after_video(1, first)                          # connected, but auto is off
     assert ig.status_for("growth", first) is None
     growth_instagram.save(growth_instagram.Auto(auto=True), None)
