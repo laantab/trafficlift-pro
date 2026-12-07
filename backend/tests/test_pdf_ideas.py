@@ -310,6 +310,17 @@ def test_market_it_drafts_posts_only_for_an_approved_guide_and_posts_nothing(own
     owner.post("/api/v1/pdf-ideas/%d/market" % idea, json=link)                                  # asking twice adds one post, not two
     posts = [post for post in owner.get("/api/v1/blog").json()["posts"] if post["link"] == link["link"]]
     assert len(posts) == 1
+    added = owner.post("/api/v1/pdf-ideas/%d/video" % idea).json()["saved"][0]                    # into the video maker
+    again = owner.post("/api/v1/pdf-ideas/%d/video" % idea).json()["saved"][0]
+    assert added["video"] and again["video"] == added["video"]                                   # once only
+    from backend import campaign_api
+    names = [product["name"] for product in owner.get("/api/v1/campaign-products").json()]
+    assert names.count("Bedtime Without Battles") == 1
+    pictures = sorted(path.name for path in (campaign_api.root() / added["video"]).glob("*.jpg"))
+    assert pictures == ["0.jpg", "1.jpg"]                                                        # the cover and the printable page
+    said = pdf_ideas.video_product(guide, link["link"])
+    assert said["feature"] == "A calm plan to help your toddler stay in bed at night"
+    assert said["prompt"] == "Start here: Getting the room right." and said["destination"] == link["link"]
 
 
 def test_marketing_words_are_cut_on_whole_sentences_or_words():

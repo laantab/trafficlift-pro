@@ -34,6 +34,8 @@ import io
 import json
 import os
 import re
+import uuid
+import shutil
 import sqlite3
 from pathlib import Path
 from typing import Annotated, Literal, Optional
@@ -77,7 +79,7 @@ def database():
     db.execute("""CREATE TABLE IF NOT EXISTS pdf_ideas (id INTEGER PRIMARY KEY AUTOINCREMENT, topic TEXT NOT NULL,
         problem TEXT NOT NULL, score INTEGER NOT NULL, sources TEXT NOT NULL, status TEXT NOT NULL, guide TEXT, made TEXT)""")
     have = {row["name"] for row in db.execute("PRAGMA table_info(pdf_ideas)")}
-    for column in ("proof", "review", "approved", "links", "store"):
+    for column in ("proof", "review", "approved", "links", "store", "video"):
         if column not in have:
             db.execute("ALTER TABLE pdf_ideas ADD COLUMN %s TEXT" % column)
     return db
@@ -244,7 +246,7 @@ def find_ideas(topic):
 
 def overview(db):
     rows = []
-    for row in db.execute("SELECT id, topic, problem, score, sources, status, guide, proof, review, approved, links, store "
+    for row in db.execute("SELECT id, topic, problem, score, sources, status, guide, proof, review, approved, links, store, video "
                           "FROM pdf_ideas ORDER BY score DESC, id").fetchall():
         idea = dict(row)
         idea["sources"], idea["proof"] = json.loads(idea["sources"]), json.loads(idea["proof"] or "[]")
@@ -386,6 +388,41 @@ def market_kit(guide, problem, link, blog=None):
                "Topics: %s." % words_line if words_line else "") if part), 500),
            "link": link}
     return {"thread": thread, "pin": pin, "blog": blog}
+
+
+def guide_pictures(guide):
+    """Up to three pictures for a video about the guide: its cover and two of its printable pages (or its first pages)."""
+    import pypdfium2
+    document = pypdfium2.PdfDocument(pdf(guide))
+    pages = [document[index].get_textpage().get_text_range().lower() for index in range(len(document))]
+    chosen = [0]
+    for section in guide["sections"]:
+        name = re.sub(r"^printable:\s*", "", section["heading"], flags=re.I).lower()
+        found = [index for index, words_on in enumerate(pages) if index and name in " ".join(words_on.split())]
+        if section.get("printable") and found and found[-1] not in chosen:
+            chosen.append(found[-1])
+    chosen = (chosen[:2] + chosen[-1:] if len(chosen) > 3 else chosen) if len(chosen) > 1 else list(range(min(3, len(pages))))
+    from PIL import Image, ImageChops
+    pictures = []
+    for index in chosen:
+        picture = document[index].render(scale=2).to_pil().convert("RGB")
+        box = ImageChops.difference(picture, Image.new("RGB", picture.size, "white")).getbbox() if index else None
+        if box:                                     # an inside page: keep the writing, drop the empty paper around it
+            top, bottom = max(0, box[1] - 60), min(picture.height, max(box[3] - 110, box[1] + 400) + 60)
+            words_box = ImageChops.difference(picture.crop((0, top, picture.width, bottom)),
+                                              Image.new("RGB", (picture.width, bottom - top), "white")).getbbox()
+            picture = picture.crop((max(0, words_box[0] - 60), top, min(picture.width, words_box[2] + 60), top + words_box[3] + 60))
+        pictures.append(picture)
+    return pictures
+
+
+def video_product(guide, link):
+    """What the video maker says about the guide. Every word comes from the approved guide."""
+    tips = [section for section in guide["sections"] if section.get("steps") and not section.get("printable")]
+    plan = guide["subtitle"].split(":")[-1].strip()
+    return {"name": short(guide["title"], 80), "destination": link, "feature": short(plan[0].upper() + plan[1:], 120),
+            "prompt": short("Start here: %s." % tips[0]["heading"].rstrip(".:"), 100) if tips else "",
+            "affiliate": False, "offer": ""}
 
 
 PROMISES = re.compile(r"\b(guarantee[ds]?|cures?|cured|miracle|never fails?|risk[- ]free|proven to|secret (trick|method|formula)|"
@@ -817,6 +854,36 @@ def market(idea_id: int, payload: Store, request: Request):
             db.execute("INSERT INTO blog_posts (n, question, title, product, link, status) "
                        "SELECT COALESCE(MAX(n),0)+1,?,?,?,?,'to write' FROM blog_posts",
                        (question, blog_title(question, min(count, 7)), guide["title"], payload.link))
+        return overview(db)
+
+
+@router.post("/api/v1/pdf-ideas/{idea_id}/video")
+def add_to_videos(idea_id: int, request: Request):
+    """Add the guide on sale to the video maker's products, with its cover and printable pages as the pictures.
+
+    This makes no video and posts nothing; the owner makes and posts videos in Owner Studio as for any product."""
+    studio.video_guard(request)
+    from backend import campaign_api
+    with closing(database()) as db, db:
+        row = find(db, idea_id)
+        guide = json.loads(row["guide"]) if row["guide"] else None
+        if not guide or not row["store"] or editor(guide, row["problem"], row["review"], row["approved"], row["links"])["state"] != "approved":
+            raise HTTPException(409, "Approve the guide and save its store link first. Nothing was changed.")
+        with closing(campaign_api.database()) as products, products:
+            if row["video"] and products.execute("SELECT 1 FROM products WHERE id=?", (row["video"],)).fetchone():
+                return overview(db)                 # already there: never add the same guide twice
+            key = uuid.uuid4().hex
+            folder = campaign_api.root() / key
+            folder.mkdir()
+            try:
+                for number, picture in enumerate(guide_pictures(guide)):
+                    picture.thumbnail((1400, 1600))
+                    picture.save(folder / ("%d.jpg" % number), quality=88)
+                products.execute("INSERT INTO products VALUES (?,?)", (key, json.dumps(video_product(guide, row["store"]))))
+            except Exception:
+                shutil.rmtree(folder, ignore_errors=True)
+                raise HTTPException(502, "The guide's pictures could not be made. Nothing was added.")
+        db.execute("UPDATE pdf_ideas SET video=? WHERE id=?", (key, idea_id))
         return overview(db)
 
 

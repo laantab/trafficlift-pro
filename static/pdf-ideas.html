@@ -115,7 +115,11 @@ function marketing(idea){
  m.append(text('strong','Blog post'));
  const b=k.blog,blog=text('p',!b?'Not on the list yet.':b.status==='published'?'On the website: ':b.status==='ready'?'Written and waiting for your OK in the Blog Writer: “'+b.title+'”. ':'On the Blog Writer’s list, not written yet: “'+b.title+'”. Tell Claude “write my blog posts”. ');
  if(b){const a=text('a',b.status==='published'&&b.url?b.url:'Open the Blog Writer');a.href=b.status==='published'&&b.url?b.url:'/blog';a.target='_blank';blog.append(a)}
- m.append(blog,text('p','Store link','muted'),link,save());
+ m.append(blog,text('strong','Video for YouTube Shorts, Facebook and TikTok'));
+ if(idea.video){const v=text('p','This guide is in the video maker. ');const a=text('a','Open Owner Studio to make or schedule its videos');a.href='/owner';a.target='_blank';v.append(a);m.append(v)}
+ else m.append(text('p','Add this guide to the video maker. It uses the cover and printable pages as the pictures. No video is posted.','muted'),
+  button('Add to the video maker','',act(idea,'video','Added. Make its video in Owner Studio.'),'Adding…'));
+ m.append(text('p','Store link','muted'),link,save());
  return m;
 }
 const missed={google:'the Google check',reddit:'the Reddit comment count',shops:'the shop check'};
