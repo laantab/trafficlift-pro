@@ -5,13 +5,19 @@ from fastapi.testclient import TestClient
 import trafficlift_pro as server
 from backend import blog_writer, growth_api
 
-WORDS = "<p>" + "Plain helpful writing for a parent. " * 30 + "</p>"
+WORDS = ("<p>" + "Plain helpful writing for a parent. " * 3 + "</p>") * 10
+TITLE = "A Family Screen Time Agreement You Can Write in 20 Minutes"
 
 
-def draft(link, extra=""):
-    return {"title": "A Family Screen Time Agreement You Can Write in 20 Minutes", "slug": "family-screen-time-agreement",
+def draft(link, extra="", title=TITLE, image=7):
+    """A draft that meets the blog standards, pointing at the given link."""
+    body = ("<h2>%s</h2>%s<h2>What to put in it</h2><ul><li>One rule</li><li>Another rule</li></ul>"
+            "<p><strong>Keep it short.</strong> <a href=\"%s\">See it</a></p>%s<h2>Keep going</h2>"
+            "<p>Read <a href=\"https://keepitrealnow.com/tell-school-child-bullied-group-chat/\">this next</a>, or "
+            "<a href=\"%s\">get the free email updates</a>.</p>") % (title, WORDS, link, extra, blog_writer.SIGNUP)
+    return {"title": title, "slug": "family-screen-time-agreement", "image": image,
             "description": "A short family screen time agreement you can write tonight, with the five rules most families start with.",
-            "body": "<h2>Start here</h2>%s<p><a href=\"%s\">See it</a></p>%s" % (WORDS, link, extra)}
+            "body": body}
 
 
 @pytest.fixture
@@ -57,10 +63,11 @@ def test_a_draft_must_link_to_its_product_carry_the_affiliate_line_and_hold_no_c
     assert owner.post("/api/v1/blog/2/draft", json=draft("https://example.com/other")).status_code == 422
     amazon = posts[5]["link"]
     assert "freezer" in posts[5]["product"].lower()
-    refused = owner.post("/api/v1/blog/6/draft", json=draft(amazon))
+    refused = owner.post("/api/v1/blog/6/draft", json=draft(amazon, title=posts[5]["title"]))
     assert refused.status_code == 422 and "Amazon Associate" in refused.json()["detail"]
-    assert owner.post("/api/v1/blog/6/draft", json=draft(amazon, "<p>%s</p>" % blog_writer.AMAZON_LINE)).status_code == 200
-    assert owner.post("/api/v1/blog/12/draft", json=draft(posts[11]["link"])).status_code == 422       # Temu line missing
+    assert owner.post("/api/v1/blog/6/draft", json=draft(amazon, "<p>%s</p>" % blog_writer.AMAZON_LINE, posts[5]["title"])).status_code == 200
+    temu = owner.post("/api/v1/blog/12/draft", json=draft(posts[11]["link"], title=posts[11]["title"]))
+    assert temu.status_code == 422 and "Temu" in temu.json()["detail"]                                 # Temu line missing
     for code in ("<script>alert(1)</script>", "<p onclick=\"x()\">hi</p>", "<a href=\"javascript:x\">hi</a>"):
         assert owner.post("/api/v1/blog/2/draft", json=draft(posts[1]["link"], code)).status_code == 422
     assert owner.post("/api/v1/blog/1/draft", json=draft(posts[0]["link"])).status_code == 409        # already on the site
@@ -117,3 +124,20 @@ def test_blog_writer_is_owner_only_on_the_hosted_site(monkeypatch, tmp_path):
     topic = {"question": "What is a good first chore chart for kids?", "title": "A First Chore Chart Kids Will Actually Use",
              "product": "The Junior CEO Launch Kit", "link": blog_writer.JUNIOR}
     assert client.post("/api/v1/blog/topics", json=topic).status_code == 401
+
+
+def test_a_draft_that_misses_the_blog_standards_is_refused_with_the_list(owner):
+    link = owner.get("/api/v1/blog").json()["posts"][1]["link"]
+    thin = {"title": "Thoughts About Family Rules", "slug": "thoughts", "description": "x" * 60,
+            "body": "<p>" + "One long block of writing with no breaks at all. " * 20 + "<a href=\"%s\">See it</a></p><p>The end.</p>" % link}
+    refused = owner.post("/api/v1/blog/2/draft", json=thin)
+    detail = refused.json()["detail"]
+    assert refused.status_code == 422 and detail.startswith("The post does not meet your blog standards yet.")
+    for need in ("a headline with a number", "the words people search for in the title", "in at least one subheading",
+                 "at least three subheadings", "short paragraphs (1 run longer", "a bulleted or numbered list", "bold text",
+                 "a picture", "a link to another article", "the free email updates", "a closing paragraph with a link"):
+        assert need in detail
+    assert owner.get("/api/v1/blog").json()["posts"][1]["status"] == "to write"
+    assert blog_writer.standards(blog_writer.Draft(**draft(link)), {"question": "How do I make a family screen time agreement?", "link": link}) == []
+    no_picture = owner.post("/api/v1/blog/2/draft", json=draft(link, image=None))
+    assert no_picture.status_code == 422 and no_picture.json()["detail"].endswith("It still needs: a picture.")

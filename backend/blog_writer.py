@@ -6,6 +6,13 @@ no AI writer of its own, so a finished draft is saved through the draft
 endpoint. The owner reads it here and one button puts it on the website,
 through the TrafficLift plugin on the site and the same website key the daily
 visitor totals use.
+
+Every draft has to meet the owner's blog standards (set 6 Dec 2026) before it
+is saved as ready: a headline that names the problem, the words people search
+for in the title and a heading, short paragraphs, subheadings, a list, bold
+key points, a picture, a link to another page on the site, an invitation to
+get the free email updates, and a closing paragraph that gives the reader
+somewhere to go. A draft that misses any of them is refused with the list.
 """
 from contextlib import closing
 import datetime
@@ -26,6 +33,7 @@ router = APIRouter()
 SITE = "https://keepitrealnow.com"
 BOOK = SITE + "/partnering-with-schools-in-the-digital-age/"
 JUNIOR = "https://payhip.com/b/ESYhW"
+SIGNUP = SITE + "/#free-email-updates"      # the front page's signup section
 AMAZON_LINE = "As an Amazon Associate, I earn from qualifying purchases."
 TEMU_LINE = "This post has a Temu affiliate link. We may earn a commission if you buy through it, at no extra cost to you."
 
@@ -82,6 +90,52 @@ def disclosure(link):
     if host.startswith("temu."):
         return TEMU_LINE
     return None
+
+
+FILLER = set("a an and are be can do does for from get how i in is it my of on or really should that the this to what "
+             "when where which who why will with would you your".split())
+
+
+def key_words(text):
+    """The words that carry a phrase's meaning, endings trimmed so 'reading' matches 'read'."""
+    def trim(word):
+        return next((word[:-len(end)] for end in ("ing", "ed", "es", "s") if word.endswith(end) and len(word) - len(end) >= 3), word)
+    return {trim(word) for word in re.findall(r"[a-z']{3,}|\d+", text.lower()) if word not in FILLER}
+
+
+def standards(payload, row):
+    """What the owner's blog standards still find missing in a draft, each in plain words."""
+    body, missing = payload.body, []
+    strip = lambda html: re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html)).strip()
+    paragraphs = [strip(text) for text in re.findall(r"<p\b[^>]*>(.*?)</p>", body, re.S | re.I)]
+    headings = [strip(text) for text in re.findall(r"<h[23]\b[^>]*>(.*?)</h[23]>", body, re.S | re.I)]
+    links = re.findall(r'<a\b[^>]*\bhref="([^"]+)"', body, re.I)
+    search = key_words(row["question"])
+    enough = lambda text: len(search & key_words(text)) * 2 >= len(search)
+    long = sum(1 for text in paragraphs if len(re.findall(r"[.?!](?=\s|$)", text)) > 4)
+    if not (re.search(r"\d", payload.title) or re.match(r"(how|why|what|when|which|should|is|are|do|does|can)\b", payload.title, re.I)):
+        missing.append("a headline with a number or a how, why or what promise")
+    if not enough(payload.title):
+        missing.append("the words people search for in the title (%s)" % row["question"])
+    if not any(enough(text) for text in headings):
+        missing.append("the words people search for in at least one subheading")
+    if len(headings) < 3:
+        missing.append("at least three subheadings")
+    if long:
+        missing.append("short paragraphs (%d run longer than four sentences)" % long)
+    if not re.search(r"<(ul|ol)\b", body, re.I):
+        missing.append("a bulleted or numbered list")
+    if not re.search(r"<(strong|b)\b", body, re.I):
+        missing.append("bold text on a key point")
+    if not payload.image:
+        missing.append("a picture")
+    if not any(link.startswith(SITE + "/") and link not in (SIGNUP, row["link"]) for link in links):
+        missing.append("a link to another article or page on keepitrealnow.com")
+    if SIGNUP not in links:
+        missing.append("an invitation to get the free email updates, linked to " + SIGNUP)
+    if not paragraphs or "<a " not in (re.findall(r"<p\b[^>]*>(.*?)</p>", body, re.S | re.I) or [""])[-1].lower():
+        missing.append("a closing paragraph with a link, so the reader is not left at a dead end")
+    return missing
 
 
 def website_key():
@@ -172,6 +226,9 @@ def save_draft(n: int, payload: Draft, request: Request):
         line = disclosure(row["link"])
         if line and line not in payload.body:
             raise HTTPException(422, "The post needs this line beside its link: " + line)
+        missing = standards(payload, row)
+        if missing:
+            raise HTTPException(422, "The post does not meet your blog standards yet. It still needs: " + "; ".join(missing) + ".")
         db.execute("UPDATE blog_posts SET title=?, slug=?, description=?, body=?, image=?, status='ready', updated=? WHERE n=?",
                    (payload.title, payload.slug, payload.description, payload.body, payload.image,
                     datetime.date.today().isoformat(), n))
