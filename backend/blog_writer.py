@@ -10,7 +10,8 @@ visitor totals use.
 Every draft has to meet the owner's blog standards (set 6 Dec 2026) before it
 is saved as ready: a headline that names the problem, the words people search
 for in the title and a heading, short paragraphs, subheadings, a list, bold
-key points, a picture, a link to another page on the site, an invitation to
+key points, a main picture and at least one more inside the post (from the
+site's own media library, with a description), a link to another page on the site, an invitation to
 get the free email updates, and a closing paragraph that gives the reader
 somewhere to go. A draft that misses any of them is refused with the list.
 """
@@ -129,6 +130,10 @@ def standards(payload, row):
         missing.append("bold text on a key point")
     if not payload.image:
         missing.append("a picture")
+    inside = re.findall(r"<img\b[^>]*>", body, re.I)
+    if not any(re.search(r'\bsrc="%s/wp-content/uploads/[^"]+"' % re.escape(SITE), tag) and re.search(r'\balt="[^"]{10,}"', tag)
+               for tag in inside):
+        missing.append("a picture inside the post, from your website's own media library, with a description of what it shows")
     if not any(link.startswith(SITE + "/") and link not in (SIGNUP, row["link"]) for link in links):
         missing.append("a link to another article or page on keepitrealnow.com")
     if SIGNUP not in links:
@@ -199,7 +204,21 @@ def read(request: Request):
 def read_one(n: int, request: Request):
     studio.video_guard(request)
     with closing(database()) as db, db:
-        return dict(find(db, n))
+        post = dict(find(db, n))
+    post["image_url"] = picture_address(post.get("image"))
+    return post
+
+
+def picture_address(image):
+    """Where the post's main picture lives on the website, so the preview can show it. None when it cannot be found."""
+    if not image:
+        return None
+    try:
+        reply = requests.get("%s/wp-json/wp/v2/media/%d" % (SITE, int(image)), timeout=8, allow_redirects=False)
+        address = str(reply.json().get("source_url") or "") if reply.status_code == 200 else ""
+    except (requests.RequestException, ValueError, AttributeError):
+        return None
+    return address if address.startswith(SITE + "/wp-content/uploads/") else None
 
 
 @router.post("/api/v1/blog/topics")

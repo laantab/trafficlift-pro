@@ -49,7 +49,8 @@ function card(post,connected){
   const read=text('button','Read the post','plain');read.type='button';
   read.onclick=async()=>{try{const old=box.querySelector('iframe');if(old){old.remove();read.textContent='Read the post';return}
    const full=await api('/api/v1/blog/'+post.n);const frame=document.createElement('iframe');frame.setAttribute('sandbox','');frame.title='The post';
-   frame.srcdoc='<base target="_blank"><body style="font:17px/1.6 Georgia,serif;max-width:640px;margin:20px auto;padding:0 16px;color:#1c302c">'+full.body;
+   const top=full.image_url?'<img src="'+full.image_url.replace(/"/g,'')+'" alt="The post\'s main picture">':'<p><em>This post has no main picture.</em></p>';
+   frame.srcdoc='<base target="_blank"><style>img{max-width:100%;height:auto;border-radius:8px;display:block;margin:12px auto}</style><body style="font:17px/1.6 Georgia,serif;max-width:640px;margin:20px auto;padding:0 16px;color:#1c302c">'+top+full.body;
    box.append(frame);read.textContent='Hide the post'}catch(x){say(x.message)}};
   const go=text('button','Publish to the website');go.type='button';go.disabled=!connected;
   go.onclick=async()=>{go.disabled=true;go.textContent='Publishing…';

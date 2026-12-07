@@ -12,6 +12,7 @@ TITLE = "A Family Screen Time Agreement You Can Write in 20 Minutes"
 def draft(link, extra="", title=TITLE, image=7):
     """A draft that meets the blog standards, pointing at the given link."""
     body = ("<h2>%s</h2>%s<h2>What to put in it</h2><ul><li>One rule</li><li>Another rule</li></ul>"
+            "<p><img src=\"https://keepitrealnow.com/wp-content/uploads/2026/12/family.jpg\" alt=\"A family writing rules together\"></p>"
             "<p><strong>Keep it short.</strong> <a href=\"%s\">See it</a></p>%s<h2>Keep going</h2>"
             "<p>Read <a href=\"https://keepitrealnow.com/tell-school-child-bullied-group-chat/\">this next</a>, or "
             "<a href=\"%s\">get the free email updates</a>.</p>") % (title, WORDS, link, extra, blog_writer.SIGNUP)
@@ -50,11 +51,17 @@ def test_plan_starts_with_twelve_posts_and_the_first_already_live(owner):
     assert owner.get("/blog").status_code == 200 and "Blog Writer" in owner.get("/").text
 
 
-def test_a_saved_draft_waits_for_the_owner(owner):
+def test_a_saved_draft_waits_for_the_owner(owner, monkeypatch):
     link = owner.get("/api/v1/blog").json()["posts"][1]["link"]
     data = owner.post("/api/v1/blog/2/draft", json=draft(link)).json()
     assert data["posts"][1]["status"] == "ready" and data["counts"]["ready"] == 1 and "body" not in data["posts"][1]
-    assert WORDS in owner.get("/api/v1/blog/2").json()["body"]
+    monkeypatch.setattr(blog_writer.requests, "get", lambda url, **sent: type("Reply", (), {
+        "status_code": 200, "json": lambda self: {"source_url": "https://keepitrealnow.com/wp-content/uploads/2026/12/main.jpg"}})())
+    full = owner.get("/api/v1/blog/2").json()
+    assert WORDS in full["body"] and full["image_url"].endswith("/main.jpg")           # the preview can show the main picture
+    monkeypatch.setattr(blog_writer.requests, "get", lambda url, **sent: type("Reply", (), {
+        "status_code": 200, "json": lambda self: {"source_url": "https://elsewhere.example/x.jpg"}})())
+    assert owner.get("/api/v1/blog/2").json()["image_url"] is None                     # only pictures on the owner's site
     assert owner.post("/api/v1/blog/2/publish").status_code == 503          # no website key here
 
 
@@ -135,7 +142,7 @@ def test_a_draft_that_misses_the_blog_standards_is_refused_with_the_list(owner):
     assert refused.status_code == 422 and detail.startswith("The post does not meet your blog standards yet.")
     for need in ("a headline with a number", "the words people search for in the title", "in at least one subheading",
                  "at least three subheadings", "short paragraphs (1 run longer", "a bulleted or numbered list", "bold text",
-                 "a picture", "a link to another article", "the free email updates", "a closing paragraph with a link"):
+                 "a picture", "a picture inside the post", "a link to another article", "the free email updates", "a closing paragraph with a link"):
         assert need in detail
     assert owner.get("/api/v1/blog").json()["posts"][1]["status"] == "to write"
     assert blog_writer.standards(blog_writer.Draft(**draft(link)), {"question": "How do I make a family screen time agreement?", "link": link}) == []
