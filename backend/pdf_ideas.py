@@ -254,7 +254,9 @@ def overview(db):
         idea["title"] = json.loads(guide)["title"] if guide else None
         idea["editor"] = editor(json.loads(guide), idea["problem"], review, approved, links) if guide else None
         sold = idea["store"] and idea["editor"] and idea["editor"]["state"] == "approved"
-        idea["market"] = market_kit(json.loads(guide), idea["problem"], idea["store"], blog_post(db, idea["store"])) if sold else None
+        links = tracked_links(db, idea["store"], idea["title"]) if sold else {}
+        idea["market"] = market_kit(json.loads(guide), idea["problem"], idea["store"],
+                                    blog_post(db, idea["store"], links.get("blog")), links) if sold else None
         rows.append(idea)
     return {"topics": TOPICS, "writer": bool(writer_key()),
             "ideas": [idea for idea in rows if idea["status"] == "new"],
@@ -361,21 +363,33 @@ def blog_title(problem, count):
     return short("%s: %d Things to Try This Week" % (start[0].upper() + start[1:], count), 120)
 
 
-def blog_post(db, link):
-    """Where the Blog Writer stands on the post that points to this store link, or None when there is none."""
+def tracked_links(db, store, name):
+    """The guide's own counted link for each channel (X, Pinterest, blog, videos), or {} before Analytics is set up."""
+    from backend import product_results
     try:
-        row = db.execute("SELECT n, title, status, url FROM blog_posts WHERE link=? ORDER BY n LIMIT 1", (link,)).fetchone()
+        return product_results.links_for(db, store, name)
+    except sqlite3.OperationalError:
+        return {}
+
+
+def blog_post(db, link, counted=None):
+    """Where the Blog Writer stands on the post that points to this store link (or its counted blog link), or None."""
+    try:
+        row = db.execute("SELECT n, title, status, url FROM blog_posts WHERE link IN (?,?) ORDER BY n LIMIT 1",
+                         (link, counted or link)).fetchone()
     except sqlite3.OperationalError:
         return None
     return dict(row) if row else None
 
 
-def market_kit(guide, problem, link, blog=None):
+def market_kit(guide, problem, link, blog=None, links=None):
     """Ready-to-post marketing for a guide on sale: an X thread, a Pinterest pin and where its blog post stands.
 
     Every word comes from the approved guide, so nothing here says more than the editor already passed."""
     tips = [section for section in guide["sections"] if section.get("steps") and not section.get("printable")][:3]
     pages = sum(1 for section in guide["sections"] if section.get("printable"))
+    links = links or {}
+    store, link = link, links.get("x", link)        # each channel sends people through its own counted link
     question = problem.strip()
     question += "" if question[-1] in "?.!" else "?"
     thread = [short("%s Here is where to start. \U0001F9F5" % question, 280)]
@@ -391,8 +405,8 @@ def market_kit(guide, problem, link, blog=None):
                question, guide["subtitle"][0].upper() + guide["subtitle"][1:].rstrip(".") + ".",
                "Includes %d printable page%s." % (pages, "" if pages == 1 else "s") if pages else "",
                "Topics: %s." % words_line if words_line else "") if part), 500),
-           "link": link}
-    return {"thread": thread, "pin": pin, "blog": blog}
+           "link": links.get("pinterest", store)}
+    return {"thread": thread, "pin": pin, "blog": blog, "links": links}
 
 
 def guide_pictures(guide):
@@ -846,21 +860,23 @@ def market(idea_id: int, payload: Store, request: Request):
 
     Nothing is posted anywhere: this only prepares the words for the owner to read."""
     studio.video_guard(request)
-    from backend import blog_writer
-    with closing(blog_writer.database()) as blog, blog:
-        pass                                    # make sure the Blog Writer's list exists
+    from backend import blog_writer, product_results
+    for other in (blog_writer, product_results):
+        with closing(other.database()) as ready, ready:
+            pass                                # make sure the Blog Writer's list and the counted links exist
     with closing(database()) as db, db:
         row = find(db, idea_id)
         guide = json.loads(row["guide"]) if row["guide"] else None
         if not guide or editor(guide, row["problem"], row["review"], row["approved"], row["links"])["state"] != "approved":
             raise HTTPException(409, "Approve the guide for sale first. Nothing was changed.")
         db.execute("UPDATE pdf_ideas SET store=? WHERE id=?", (payload.link, idea_id))
-        if not blog_post(db, payload.link):
+        links = tracked_links(db, payload.link, guide["title"])
+        if not blog_post(db, payload.link, links.get("blog")):
             count = sum(1 for section in guide["sections"] if section.get("steps") and not section.get("printable")) or 5
             question = short(row["problem"], 160)
             db.execute("INSERT INTO blog_posts (n, question, title, product, link, status) "
                        "SELECT COALESCE(MAX(n),0)+1,?,?,?,?,'to write' FROM blog_posts",
-                       (question, blog_title(question, min(count, 7)), guide["title"], payload.link))
+                       (question, blog_title(question, min(count, 7)), guide["title"], links.get("blog", payload.link)))
         return overview(db)
 
 
@@ -877,12 +893,14 @@ def add_to_videos(idea_id: int, request: Request, payload: Optional[Openings] = 
         if not guide or not row["store"] or editor(guide, row["problem"], row["review"], row["approved"], row["links"])["state"] != "approved":
             raise HTTPException(409, "Approve the guide and save its store link first. Nothing was changed.")
         with closing(campaign_api.database()) as products, products:
-            said = video_product(guide, row["store"], row["problem"], payload.hooks if payload else None)
+            kept = products.execute("SELECT data FROM products WHERE id=?", (row["video"] or "",)).fetchone()
+            hooks = payload.hooks if payload else json.loads(kept["data"]).get("hooks") if kept else None
+            said = video_product(guide, tracked_links(db, row["store"], guide["title"]).get("video", row["store"]),
+                                 row["problem"], hooks)
             if any(PROMISES.search(hook) or UNSOURCED.search(hook) for hook in said["hooks"]):
                 raise HTTPException(422, "An opening line makes a promise or quotes a number the guide cannot back. Nothing was changed.")
-            if row["video"] and products.execute("SELECT 1 FROM products WHERE id=?", (row["video"],)).fetchone():
-                if payload:                         # already there: never add the same guide twice, only renew its openings
-                    products.execute("UPDATE products SET data=? WHERE id=?", (json.dumps(said), row["video"]))
+            if kept:                                # already there: never add the same guide twice, only renew its words
+                products.execute("UPDATE products SET data=? WHERE id=?", (json.dumps(said), row["video"]))
                 return overview(db)
             key = uuid.uuid4().hex
             folder = campaign_api.root() / key

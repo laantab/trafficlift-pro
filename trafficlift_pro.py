@@ -865,6 +865,9 @@ app.include_router(blog_writer_router)
 # PDF Ideas: problems people are asking about, a saved shortlist, and a PDF guide made from one.
 from backend.pdf_ideas import router as pdf_ideas_router
 app.include_router(pdf_ideas_router)
+
+from backend.product_results import router as product_results_router
+app.include_router(product_results_router)
 # Hands a finished video to the Pinterest tab the owner has open.
 from backend.pin_relay import router as pin_relay_router
 app.include_router(pin_relay_router)

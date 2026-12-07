@@ -108,6 +108,11 @@ def blog_lines():
     return blog_writer.report_lines()
 
 
+def product_lines():
+    from backend import product_results
+    return product_results.report_lines()
+
+
 def build(refresh=True, now=None):
     if refresh:
         try:
@@ -115,7 +120,7 @@ def build(refresh=True, now=None):
         except Exception:
             pass   # Report the saved numbers when a platform cannot be reached.
     now = now or datetime.now(timezone.utc)
-    sections = [("POSTS (most viewed first)", post_lines), ("AUTOPILOT", autopilot_lines),
+    sections = [("PRODUCTS (views, clicks to the store, sales)", product_lines), ("POSTS (most viewed first)", post_lines), ("AUTOPILOT", autopilot_lines),
                 ("FACEBOOK REELS BY STATUS", facebook_lines), ("WEBSITE keepitrealnow.com", website_lines),
                 ("NEWSPAPER FREE-TRIAL LINKS", trial_lines), ("SCOREBOARD", scoreboard_lines),
                 ("BLOG keepitrealnow.com", blog_lines)]

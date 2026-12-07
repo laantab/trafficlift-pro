@@ -303,12 +303,13 @@ def test_market_it_drafts_posts_only_for_an_approved_guide_and_posts_nothing(own
     kit = saved["market"]
     assert kit["thread"][0].endswith("\U0001F9F5") and "toddler" in kit["thread"][0]
     assert kit["thread"][1] == "Step 1: Getting the room right. Do one small thing about the room tonight." and len(kit["thread"]) == 5
-    assert kit["thread"][-1].endswith(link["link"]) and "1 printable page," in kit["thread"][-1]
+    counted = "https://trafficlift-pro.onrender.com/go/bedtime-without-battles-"
+    assert kit["thread"][-1].endswith(counted + "x") and "1 printable page," in kit["thread"][-1]   # X gets its own counted link
     assert all(len(post) <= 280 for post in kit["thread"])
-    assert kit["pin"]["link"] == link["link"] and len(kit["pin"]["title"]) <= 100 and len(kit["pin"]["description"]) <= 500
+    assert kit["pin"]["link"] == counted + "pinterest" and len(kit["pin"]["title"]) <= 100 and len(kit["pin"]["description"]) <= 500
     assert kit["blog"]["status"] == "to write" and kit["blog"]["title"].startswith("How to get my toddler")
     owner.post("/api/v1/pdf-ideas/%d/market" % idea, json=link)                                  # asking twice adds one post, not two
-    posts = [post for post in owner.get("/api/v1/blog").json()["posts"] if post["link"] == link["link"]]
+    posts = [post for post in owner.get("/api/v1/blog").json()["posts"] if post["link"] == counted + "blog"]
     assert len(posts) == 1
     added = owner.post("/api/v1/pdf-ideas/%d/video" % idea).json()["saved"][0]                    # into the video maker
     again = owner.post("/api/v1/pdf-ideas/%d/video" % idea).json()["saved"][0]
@@ -325,6 +326,7 @@ def test_market_it_drafts_posts_only_for_an_approved_guide_and_posts_nothing(own
         with closing(campaign_api.database()) as db:
             return plain.loads(db.execute("SELECT data FROM products WHERE id=?", (added["video"],)).fetchone()["data"])
     assert saved_words()["hooks"][0].startswith("Still asking yourself: How do I get my toddler")  # speaks to the problem
+    assert saved_words()["destination"] == counted + "video"                                     # video clicks are counted too
     path = "/api/v1/pdf-ideas/%d/video" % idea
     assert owner.post(path, json={"hooks": ["This is guaranteed to fix bedtime tonight."]}).status_code == 422
     owner.post(path, json={"hooks": ["Up ten times a night with your toddler?", "Bedtime turns into a battle?"]})
@@ -332,6 +334,8 @@ def test_market_it_drafts_posts_only_for_an_approved_guide_and_posts_nothing(own
     assert campaigns.plan(words, 0)[0] == "Up ten times a night with your toddler?"               # its own openings, in turn
     assert campaigns.plan(words, 1)[0] == "Bedtime turns into a battle?" and campaigns.plan(words, 2)[0] == campaigns.plan(words, 0)[0]
     assert campaigns.plan(words, 0)[-1] == "Take a look at Bedtime Without Battles through the product link."
+    owner.post(path)                                                                             # asking again keeps its openings
+    assert saved_words()["hooks"] == words["hooks"]
     said = pdf_ideas.video_product(guide, link["link"])
     assert said["feature"] == "A calm plan to help your toddler stay in bed at night"
     assert said["prompt"] == "Start here: Getting the room right." and said["destination"] == link["link"]
