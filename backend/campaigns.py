@@ -153,7 +153,7 @@ def render_campaign(directory, product, images, lines):
             font = ImageFont.truetype(fontfile, font.size-2)
         draw.rounded_rectangle((54,1400,984,1730), radius=28, fill="#24433b")
         draw.multiline_text((519,1565), caption, font=font, fill="white", anchor="mm", align="center", spacing=9)
-        if i == 0:
+        if i == 0 and 805 + art.height//2 < 1275:     # a tall picture leaves no room for the cue: never print over the picture
             draw.text((519, 1310), short["cover_text"], font=font, fill="#24433b", anchor="mm")
         canvas.save(directory/f"scene{i}.jpg", quality=89)
         timeline.extend([f"file scene{i}.jpg", f"duration {duration}"])
