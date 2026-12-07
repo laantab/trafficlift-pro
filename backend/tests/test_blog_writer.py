@@ -1,24 +1,26 @@
 """The Blog Writer keeps the plan, takes finished drafts and publishes only on the owner's press."""
+import re
+
 import pytest
 from fastapi.testclient import TestClient
 
 import trafficlift_pro as server
 from backend import blog_writer, growth_api
 
-WORDS = ("<p>" + "Plain helpful writing for a parent. " * 3 + "</p>") * 10
+WORDS = ("<p>" + "Plain helpful writing for a parent. " * 3 + "</p>") * 30
 TITLE = "A Family Screen Time Agreement You Can Write in 20 Minutes"
 
 
 def draft(link, extra="", title=TITLE, image=7):
     """A draft that meets the blog standards, pointing at the given link."""
-    body = ("<h2>%s</h2>%s<h2>What to put in it</h2><ul><li>One rule</li><li>Another rule</li></ul>"
-            "<p><img src=\"https://keepitrealnow.com/wp-content/uploads/2026/12/family.jpg\" alt=\"A family writing rules together\"></p>"
+    body = ("<h2>%s</h2><p>%s is easier than it sounds.</p>%s<h2>What to put in it</h2><ul><li>One rule</li><li>Another rule</li></ul>"
+            "<p><img src=\"https://keepitrealnow.com/wp-content/uploads/2026/12/family.jpg\" alt=\"%s\"></p>"
             "<p><strong>Keep it short.</strong> <a href=\"%s\">See it</a></p>%s<h2>Keep going</h2>"
             "<p>Read <a href=\"https://keepitrealnow.com/tell-school-child-bullied-group-chat/\">this next</a>, or "
-            "<a href=\"%s\">get the free email updates</a>.</p>") % (title, WORDS, link, extra, blog_writer.SIGNUP)
-    return {"title": title, "slug": "family-screen-time-agreement", "image": image,
-            "description": "A short family screen time agreement you can write tonight, with the five rules most families start with.",
-            "body": body}
+            "<a href=\"%s\">get the free email updates</a>.</p>") % (title, title, WORDS, title, link, extra, blog_writer.SIGNUP)
+    slug = "family-screen-time-agreement" if title == TITLE else "-".join(re.findall(r"[a-z0-9]+", title.lower())[:6])
+    return {"title": title, "slug": slug, "image": image, "body": body,
+            "description": (title + ": a short, plain guide for busy parents, with the steps most families start with tonight.")[:158]}
 
 
 @pytest.fixture
@@ -135,14 +137,18 @@ def test_blog_writer_is_owner_only_on_the_hosted_site(monkeypatch, tmp_path):
 
 def test_a_draft_that_misses_the_blog_standards_is_refused_with_the_list(owner):
     link = owner.get("/api/v1/blog").json()["posts"][1]["link"]
-    thin = {"title": "Thoughts About Family Rules", "slug": "thoughts", "description": "x" * 60,
-            "body": "<p>" + "One long block of writing with no breaks at all. " * 20 + "<a href=\"%s\">See it</a></p><p>The end.</p>" % link}
+    thin = {"title": "Some Thoughts I Have Been Having Lately About Family Rules and Other Things", "slug": "thoughts", "description": "x" * 60,
+            "body": "<h1>Thoughts</h1><p>" + "One long block of writing with no breaks at all. " * 20 + "<a href=\"%s\">click here</a>"
+                    "<img src=\"https://elsewhere.example/a.jpg\"></p><p>The end.</p>" % link}
     refused = owner.post("/api/v1/blog/2/draft", json=thin)
     detail = refused.json()["detail"]
     assert refused.status_code == 422 and detail.startswith("The post does not meet your blog standards yet.")
     for need in ("a headline with a number", "the words people search for in the title", "in at least one subheading",
                  "at least three subheadings", "short paragraphs (1 run longer", "a bulleted or numbered list", "bold text",
-                 "a picture", "a picture inside the post", "a link to another article", "the free email updates", "a closing paragraph with a link"):
+                 "a picture", "a picture inside the post", "a link to another article", "a title of 65 characters or fewer",
+                 "a search description of 120 to 160 characters (this one is 60)", "in the search description", "a short web address",
+                 "in the opening paragraph", "at least 500 words", "no second main heading", "a description on every picture",
+                 "in at least one picture's description", "not 'click here'", "the free email updates", "a closing paragraph with a link"):
         assert need in detail
     assert owner.get("/api/v1/blog").json()["posts"][1]["status"] == "to write"
     assert blog_writer.standards(blog_writer.Draft(**draft(link)), {"question": "How do I make a family screen time agreement?", "link": link}) == []

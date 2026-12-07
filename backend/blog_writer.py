@@ -14,6 +14,12 @@ key points, a main picture and at least one more inside the post (from the
 site's own media library, with a description), a link to another page on the site, an invitation to
 get the free email updates, and a closing paragraph that gives the reader
 somewhere to go. A draft that misses any of them is refused with the list.
+
+The same check covers search basics: a title short enough to show whole in
+search results, a search description of 120 to 160 characters that carries the
+search words, a short web address with those words, the words again in the
+opening paragraph, at least 500 words, a description on every picture, link
+text that says where it goes, and no second main heading.
 """
 from contextlib import closing
 import datetime
@@ -128,6 +134,31 @@ def standards(payload, row):
         missing.append("a bulleted or numbered list")
     if not re.search(r"<(strong|b)\b", body, re.I):
         missing.append("bold text on a key point")
+    words_in = len(strip(body).split())
+    pictures = re.findall(r"<img\b[^>]*>", body, re.I)
+    described = [(re.search(r'\balt="([^"]*)"', tag) or [None, ""])[1] for tag in pictures]
+    vague = [text for text in (strip(link).lower() for link in re.findall(r"<a\b[^>]*>(.*?)</a>", body, re.S | re.I))
+             if text in ("click here", "here", "this", "link", "read more", "this link")]
+    if len(payload.title) > 65:
+        missing.append("a title of 65 characters or fewer, so search results show all of it (this one is %d)" % len(payload.title))
+    if not 120 <= len(payload.description) <= 160:
+        missing.append("a search description of 120 to 160 characters (this one is %d)" % len(payload.description))
+    if not enough(payload.description):
+        missing.append("the words people search for in the search description")
+    if len(payload.slug) > 60 or not enough(payload.slug.replace("-", " ")):
+        missing.append("a short web address (60 characters or fewer) that carries the words people search for")
+    if not paragraphs or not enough(paragraphs[0]):
+        missing.append("the words people search for in the opening paragraph")
+    if words_in < 500:
+        missing.append("at least 500 words (this one has %d)" % words_in)
+    if re.search(r"<h1\b", body, re.I):
+        missing.append("no second main heading (use subheadings inside the post; the title is the main heading)")
+    if any(len(text.strip()) < 10 for text in described):
+        missing.append("a description on every picture")
+    if pictures and not any(enough(text) for text in described):
+        missing.append("the words people search for in at least one picture's description")
+    if vague:
+        missing.append("link text that says where the link goes, not '%s'" % vague[0])
     if not payload.image:
         missing.append("a picture")
     inside = re.findall(r"<img\b[^>]*>", body, re.I)
