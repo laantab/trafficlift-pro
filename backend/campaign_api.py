@@ -159,6 +159,16 @@ def earlier_hooks(job):
     return hooks
 
 
+def counted(product, channel):
+    """The product with its counted link in place of the store page, so clicks from the post are counted."""
+    from backend import product_results
+    try:
+        return product_results.with_counted(product, channel)
+    except Exception:
+        log.exception("Counted link unavailable; posting the store page itself")
+        return product
+
+
 def launch(key, job, rotate=False, story=None):
     """Start one campaign render. Autopilot passes rotate to reuse the oldest opening."""
     from backend.campaigns import PRODUCT_HOOKS
@@ -179,6 +189,7 @@ def launch(key, job, rotate=False, story=None):
             product = json.loads(saved["data"])
             photos = sorted((root()/key).glob("*.jpg"))
             images = [photos[0], photos[min(1,len(photos)-1)], photos[-1], photos[0]]
+        product = counted(product, "video")
         if not render_lock.acquire(False):
             raise HTTPException(409,"Another campaign is rendering. Try again when it finishes.")
         folder = root()/job

@@ -28,7 +28,14 @@ def check_copy(product, lines, drafts):
         raise EditorialHold("A claim or placeholder needs editorial review.")
     if product["name"].casefold() not in lines[-1].casefold():
         raise EditorialHold("The closing line must identify the advertised product.")
-    if "on amazon" in lines[-1].casefold() and url.hostname not in {"amazon.com","www.amazon.com","amzn.to"}:
+    store = urlsplit(link)
+    if url.path.startswith("/go/"):
+        # A counted link: judge the store page it leads to.
+        from contextlib import closing
+        from backend import product_results
+        with closing(product_results.database()) as db:
+            store = urlsplit(product_results.own_store(db, link))
+    if "on amazon" in lines[-1].casefold() and store.hostname not in {"amazon.com","www.amazon.com","amzn.to"}:
         raise EditorialHold("The spoken store and purchase link disagree.")
     if any(copy.splitlines()[-1].strip() != link for copy in drafts.values()):
         raise EditorialHold("The posting destination differs from the saved product.")

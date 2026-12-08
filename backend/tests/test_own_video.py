@@ -57,7 +57,7 @@ def test_posting_kit_is_loaded_reviewed_and_queued_once(tmp_path, monkeypatch):
     setup(tmp_path, monkeypatch)
     loaded = load(kit({'Video.mp4': b'kit video', 'YouTube-Shorts.txt': SHORTS, 'Cover.png': b'x'}))
     assert loaded['title'] == 'When the Group Chat Turns on Your Kid'
-    assert loaded['description'].startswith('One question to try.') and loaded['description'].endswith(LINK)
+    assert loaded['description'].startswith('One question to try.') and loaded['description'].endswith('/go/parenting-in-a-digital-age-video')
     assert store.jobs() == []                                   # loading never posts
     assert json.loads(api.own_video_status(loaded['id'], None).body) == {}
     choice = dict(title=loaded['title'], description=loaded['description'], visibility='public',
@@ -77,7 +77,7 @@ def test_posting_kit_is_loaded_reviewed_and_queued_once(tmp_path, monkeypatch):
 def test_plain_mp4_can_go_to_the_tips_channel(tmp_path, monkeypatch):
     setup(tmp_path, monkeypatch)
     loaded = load(b'plain video', 'video/mp4')
-    assert loaded['title'] == 'Parenting in a Digital Age' and LINK in loaded['description']
+    assert loaded['title'] == 'Parenting in a Digital Age' and '/go/parenting-in-a-digital-age-video' in loaded['description']   # the counted link
     job = api.publish_own_video(loaded['id'], api.OwnShort(slot='tips', title='A title', description=loaded['description'],
                                 visibility='unlisted', made_for_kids=False, synthetic_media=True, confirm=True), None)
     assert job['snapshot']['channel_id'] == TIPS and job['snapshot']['visibility'] == 'unlisted'

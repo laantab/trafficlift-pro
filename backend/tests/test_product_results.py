@@ -16,6 +16,7 @@ def owner(monkeypatch, tmp_path):
     monkeypatch.setenv("TRAFFICLIFT_FREE_VIDEO", "1")
     monkeypatch.setenv("TRAFFICLIFT_VIDEO_DIR", str(tmp_path))
     monkeypatch.setattr(growth_api.studio, "storage", lambda: tmp_path)
+    monkeypatch.setattr(product_results, "catalog", lambda: [])       # no saved products unless a test adds them
     client = TestClient(server.app)
     client.post("/api/v1/owner-device/enter")
     with product_results.database() as db:
@@ -76,3 +77,39 @@ def test_on_the_live_site_the_numbers_are_owner_only_but_the_links_work_for_ever
     stranger = TestClient(server.app, base_url="https://trafficlift-pro.onrender.com")
     assert stranger.get("/api/v1/product-results").status_code == 401
     assert stranger.get("/go/bedtime-without-battles-x", headers=PERSON, follow_redirects=False).status_code == 302
+
+
+def test_every_saved_product_gets_counted_links_but_amazon_associates_links_stay_as_they_are(owner, monkeypatch):
+    monkeypatch.setattr(product_results, "catalog", lambda: [
+        ("Comic Book Creator", "https://comic.example.com/", False),
+        ("Slippers", "https://link.amazon/B00abc", True),
+        ("My Book", "https://www.amazon.com/dp/B0HPQFZJQD", False)])
+    names = {p["name"]: p for p in owner.get("/api/v1/product-results").json()["products"]}
+    assert names["Comic Book Creator"]["clicks"] == 0 and len(names["Comic Book Creator"]["channels"]) == 5
+    assert names["My Book"]["clicks"] == 0                                              # his own book, not an Associates link
+    assert names["Slippers"]["clicks"] is None and "Amazon" in names["Slippers"]["clicks_note"]
+    assert product_results.counted_link("https://link.amazon/B00abc", "Slippers", "video", True) == "https://link.amazon/B00abc"
+    assert product_results.counted_link("https://www.amazon.com/dp/X?tag=me-20", "Pan", "video") == "https://www.amazon.com/dp/X?tag=me-20"
+    video = product_results.counted_link("https://comic.example.com/", "Comic Book Creator", "video")
+    assert video.endswith("/go/comic-book-creator-video")
+    assert product_results.counted_link(video, "Comic Book Creator", "pinterest").endswith("/go/comic-book-creator-pinterest")
+    assert any("Slippers: views not known yet, Amazon counts" in line for line in product_results.report_lines())
+
+
+def test_the_google_safety_checker_is_not_counted_as_a_person(owner):
+    visitor = TestClient(server.app)
+    visitor.get("/go/bedtime-without-battles-x", headers={"User-Agent": "Google-Safety"}, follow_redirects=False)
+    assert owner.get("/api/v1/product-results").json()["products"][0]["clicks"] == 0
+
+
+def test_with_the_payhip_api_key_saved_only_that_store_is_believed(owner, monkeypatch):
+    import hashlib
+    monkeypatch.setenv("PAYHIP_API_KEY", "key123")
+    data = owner.get("/api/v1/product-results").json()
+    assert data["orders_state"] == "ready"
+    hook = data["orders_address"].replace("https://trafficlift-pro.onrender.com", "")
+    store = TestClient(server.app)
+    assert store.post(hook, json=order(signature="f" * 64)).status_code == 403
+    assert store.post(hook, json=order(signature=hashlib.sha256(b"key123").hexdigest())).status_code == 200
+    data = owner.get("/api/v1/product-results").json()
+    assert data["orders_state"] == "connected" and data["last_order_message"]

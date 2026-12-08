@@ -198,7 +198,8 @@ def schedule(campaign: uuid.UUID, selection: Schedule):
         description = archive.read("facebook-reels.txt").decode().rsplit("\n",1)[0]
     with closing(database()) as db, db:
         db.execute("INSERT OR IGNORE INTO pins(campaign,board,due,state,title,description,destination) VALUES(?,?,?,'scheduled',?,?,?)",
-                   (key,selection.board,when.timestamp(),product["name"],description[:800],product["destination"]))
+                   (key,selection.board,when.timestamp(),product["name"],description[:800],
+                    campaign_api.counted(product, "pinterest")["destination"]))
         # The owner may approve again after a Pin that never reached the board.
         db.execute("UPDATE pins SET state='scheduled', due=? WHERE campaign=? AND board=? AND pin='' AND state IN ('failed','check board')",
                    (when.timestamp(),key,selection.board))

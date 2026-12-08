@@ -11,12 +11,15 @@ Three numbers, each made without typing anything in:
 """
 from contextlib import closing
 import datetime
+import hashlib
 import hmac
 import json
+import logging
 import os
 import re
 import secrets
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import RedirectResponse
@@ -25,11 +28,16 @@ from backend import growth_api
 from backend import photo_video_api as studio
 
 router = APIRouter()
+log = logging.getLogger(__name__)
 CHANNELS = (("x", "X"), ("pinterest", "Pinterest"), ("blog", "Blog"), ("video", "Videos (YouTube and Facebook)"),
             ("other", "Anywhere else"))
 # Programs that open a link to draw its preview card, or to index it, are not people clicking.
 NOT_A_PERSON = re.compile(r"bot|crawl|spider|preview|facebookexternalhit|slurp|pinterest/|whatsapp|telegram|discord|"
-                          r"slack|embedly|curl|wget|python-|headless|monitor|scan|fetch", re.I)
+                          r"slack|embedly|curl|wget|python-|headless|monitor|scan|fetch|safety|go-http-client|axios|node-fetch|"
+                         r"ahrefs|semrush|bitly|lighthouse", re.I)
+# Amazon Associates links stay exactly as Amazon made them: Amazon's rules do not allow hiding them behind
+# another address, and losing the Associates account would cost more than the click count is worth.
+AMAZON = re.compile(r"(^|\.)(amazon\.[a-z.]+|amzn\.to|amzn\.com|link\.amazon|a\.co)$", re.I)
 
 
 def database():
@@ -40,6 +48,8 @@ def database():
     db.execute("""CREATE TABLE IF NOT EXISTS store_sales (id TEXT PRIMARY KEY, product TEXT NOT NULL, name TEXT NOT NULL,
         cents INTEGER NOT NULL, currency TEXT NOT NULL, day TEXT NOT NULL, refunded INTEGER NOT NULL DEFAULT 0)""")
     db.execute("CREATE TABLE IF NOT EXISTS product_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+    # Products whose links cannot be counted here (Amazon Associates links). They still get a row.
+    db.execute("CREATE TABLE IF NOT EXISTS direct_products (store TEXT PRIMARY KEY, name TEXT NOT NULL)")
     return db
 
 
@@ -64,6 +74,62 @@ def links_for(db, store, name):
             db.execute("INSERT INTO tracked_links VALUES (?,?,?,?,?)", (code, store, name, channel, datetime.date.today().isoformat()))
             found[channel] = code
     return {channel: address(code) for channel, code in found.items()}
+
+
+def countable(store, affiliate=False):
+    """True when visits to this store page may pass through a counted link."""
+    parts = urlsplit(store)
+    host = parts.hostname or ""
+    if parts.scheme != "https" or not host:
+        return False
+    return not (AMAZON.search(host) and (affiliate or "tag=" in store or not host.endswith("amazon.com")))
+
+
+def own_store(db, link):
+    """If the link is already one of this site's counted links, the store page it leads to."""
+    link = str(link or "").strip()
+    match = re.match(r"^https?://[^/]+/go/([a-z0-9-]+)/?$", link, re.I)
+    if match:
+        row = db.execute("SELECT store FROM tracked_links WHERE code=?", (match.group(1).lower(),)).fetchone()
+        if row:
+            return row["store"]
+    return link
+
+
+def counted_link(store, name, channel, affiliate=False):
+    """The link to put in a post for one channel: a counted link, or the store page itself when it cannot be counted."""
+    with closing(database()) as db, db:
+        store = own_store(db, store)
+        if not countable(store, affiliate):
+            return store
+        return links_for(db, store, name).get(channel, store)
+
+
+def with_counted(product, channel):
+    """A copy of a saved product whose destination is its counted link for this channel."""
+    return dict(product, destination=counted_link(str(product["destination"]), product["name"], channel,
+                                                  bool(product.get("affiliate"))))
+
+
+def catalog():
+    """Every product saved in TrafficLift, as (name, store page, affiliate)."""
+    from backend import campaign_api
+    found = [(campaign_api.HOLIDAY["name"], campaign_api.HOLIDAY["destination"], False)]
+    with closing(campaign_api.database()) as db:
+        for row in db.execute("SELECT data FROM products ORDER BY rowid"):
+            data = json.loads(row["data"])
+            found.append((data["name"], str(data["destination"]), bool(data.get("affiliate"))))
+    return found
+
+
+def register_catalog(db):
+    """Give every saved product its counted links, so each one has a row on the Analytics page."""
+    for name, store, affiliate in catalog():
+        store = own_store(db, store)
+        if countable(store, affiliate):
+            links_for(db, store, name)
+        elif store.startswith("https://"):
+            db.execute("INSERT OR IGNORE INTO direct_products VALUES (?,?)", (store, name))
 
 
 def setting(db, key, default=None):
@@ -112,12 +178,22 @@ async def store_order(token: str, request: Request):
             day = datetime.datetime.fromtimestamp(int(order["date"]), datetime.timezone.utc).date().isoformat()
         except (ValueError, KeyError, TypeError, OverflowError, OSError):
             raise HTTPException(422, "That is not a store order.")
-        # Payhip signs every message the same way. The first one seen is remembered; a different one later is refused.
+        # Payhip signs every message with a fingerprint of the store's API key. With the key saved on the server
+        # (PAYHIP_API_KEY) every message is checked against it; without it, the first one seen is remembered and a
+        # different one later is refused.
+        key = os.getenv("PAYHIP_API_KEY", "").strip()
         known = setting(db, "signature")
+        if key and not hmac.compare_digest(hashlib.sha256(key.encode()).hexdigest().encode(), signature.lower().encode()):
+            log.warning("Payhip order message refused: its signature does not match PAYHIP_API_KEY")
+            raise HTTPException(403, "That order is not from the connected store.")
         if known is None:
             db.execute("INSERT INTO product_settings VALUES ('signature', ?)", (signature,))
-        elif not hmac.compare_digest(known.encode(), signature.encode()):
+        elif not key and not hmac.compare_digest(known.encode(), signature.encode()):
+            log.warning("Payhip order message refused: a different store signature")
             raise HTTPException(403, "That order is not from the connected store.")
+        db.execute("INSERT OR REPLACE INTO product_settings VALUES ('last_order_message', ?)",
+                   (datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),))
+        log.info("Payhip order message received: %s", kind)
         if kind == "refunded":
             db.execute("UPDATE store_sales SET refunded=1 WHERE id LIKE ?", (number.replace("%", "") + ":%",))
         elif kind == "paid" and isinstance(items, list) and items:
@@ -149,6 +225,10 @@ def overview(db):
         posts = views_by_name()
     except Exception:
         posts = []          # the view counts are an extra; clicks and sales still show without them
+    try:
+        register_catalog(db)
+    except Exception:
+        log.exception("Could not read the saved products")   # the products already counted still show
     products = {}
     for row in db.execute("SELECT * FROM tracked_links ORDER BY made, code").fetchall():
         product = products.setdefault(row["store"], {"name": row["name"], "store": row["store"], "channels": []})
@@ -170,12 +250,24 @@ def overview(db):
                          week=sum(channel["week"] for channel in product["channels"]),
                          views=sum(post["views"] for post in watched) if watched else None, posts=watched,
                          sales=sale["sales"] if sale else 0, money=round(sale["cents"] / 100, 2) if sale else 0.0,
-                         currency=sale["currency"] if sale else "USD"))
+                         currency=sale["currency"] if sale else "USD", clicks_note=None))
+    for row in db.execute("SELECT * FROM direct_products ORDER BY name").fetchall():
+        if row["store"] in products:
+            continue
+        watched = [{"where": platform, "post": label, "views": views} for label, platform, views in posts
+                   if row["name"].lower() in label.lower()]
+        rows.append({"name": row["name"], "store": row["store"], "channels": [], "clicks": None, "week": None,
+                     "views": sum(post["views"] for post in watched) if watched else None, "posts": watched,
+                     "sales": 0, "money": 0.0, "currency": "USD",
+                     "clicks_note": "Amazon counts these clicks and sales in its own report"})
     for sale in sold.values():          # sold in the store but not marketed from here yet
         rows.append({"name": sale["name"], "store": None, "channels": [], "clicks": None, "week": None, "views": None,
-                     "posts": [], "sales": sale["sales"], "money": round(sale["cents"] / 100, 2), "currency": sale["currency"]})
+                     "posts": [], "sales": sale["sales"], "money": round(sale["cents"] / 100, 2), "currency": sale["currency"],
+                     "clicks_note": "not marketed from here yet"})
+    connected = setting(db, "signature") is not None
+    state = "connected" if connected else "ready" if os.getenv("PAYHIP_API_KEY", "").strip() else "waiting"
     return {"products": rows, "orders_address": "%s/api/v1/store-orders/%s" % (site(), hook_token(db)),
-            "orders_connected": setting(db, "signature") is not None}
+            "orders_connected": connected, "orders_state": state, "last_order_message": setting(db, "last_order_message")}
 
 
 @router.get("/api/v1/product-results")
@@ -196,9 +288,12 @@ def report_lines():
             best = max(product["channels"], key=lambda channel: channel["clicks"], default=None)
             parts.append("%d clicks to the store%s" % (product["clicks"], " (most from %s)" % best["channel"]
                                                          if best and best["clicks"] else ""))
-        parts.append("%d sale%s%s" % (product["sales"], "" if product["sales"] == 1 else "s",
-                                      ", $%.2f" % product["money"] if product["sales"] else ""))
+        elif product.get("clicks_note"):
+            parts.append(product["clicks_note"])
+        if product["store"] is None or product["channels"] or not product.get("clicks_note"):
+            parts.append("%d sale%s%s" % (product["sales"], "" if product["sales"] == 1 else "s",
+                                          ", $%.2f" % product["money"] if product["sales"] else ""))
         lines.append("- %s: %s" % (product["name"], ", ".join(parts)))
-    if not data["orders_connected"]:
-        lines.append("- Sales are not connected yet. Paste the orders address from the Analytics page into Payhip.")
+    if data["orders_state"] == "waiting":
+        lines.append("- Payhip has not sent a sale here yet. Sales show up after the first Payhip order.")
     return lines

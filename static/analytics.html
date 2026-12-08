@@ -44,7 +44,7 @@ async function products(){
  $('products').replaceChildren(...(d.products.length?d.products.map(p=>{
   const card=el('article');card.append(el('strong',p.name));
   const big=el('div',undefined,'big');
-  [['Views',count(p.views),p.views===null?'not known yet':'on tracked posts'],['Clicks to the store',count(p.clicks),p.clicks===null?'not marketed from here yet':count(p.week)+' in the last 7 days'],['Sales',count(p.sales),p.sales?'$'+p.money.toFixed(2)+' '+p.currency:d.orders_connected?'none yet':'store not connected yet']]
+  [['Views',count(p.views),p.views===null?'not known yet':'on tracked posts'],['Clicks to the store',count(p.clicks),p.clicks===null?(p.clicks_note||'not marketed from here yet'):count(p.week)+' in the last 7 days'],['Sales',p.clicks===null&&p.store?'—':count(p.sales),p.sales?'$'+p.money.toFixed(2)+' '+p.currency:p.clicks===null&&p.store?'see Amazon report':d.orders_state==='connected'?'none yet':'waiting for first Payhip sale']]
    .forEach(([name,value,note])=>{const box=el('div');box.append(el('span',name,'small'),el('b',value),el('span',note,'small'));big.append(box)});
   card.append(big);
   if(p.channels.length){const more=el('details');more.append(el('summary','Where the clicks came from, and the link to use in each place'));
@@ -52,12 +52,12 @@ async function products(){
    more.append(list);
    if(p.posts.length){more.append(el('p','Views by post:','small'));const posts=el('ul');p.posts.forEach(x=>posts.append(el('li',x.where+' · '+x.post+': '+count(x.views)+' views')));more.append(posts)}
    card.append(more)}
-  return card}):[el('p','No products yet. Approve a guide in PDF Ideas and press Market it, and it will appear here.')]));
+  return card}):[el('p','No products yet. Save a product in Owner Studio, or approve a guide in PDF Ideas, and it will appear here.')]));
  const o=$('orders');o.replaceChildren();
- if(!d.orders_connected){const box=el('article');box.append(el('strong','Connect your Payhip store so sales count themselves'),
-  el('p','In Payhip, open Settings, then Developer. Paste this address into the webhook box, tick “paid” and “refunded”, and save. Do this once.'));
+ if(d.orders_state!=='connected'){const box=el('article');box.append(el('strong',d.orders_state==='ready'?'Payhip is set up. Sales will count from the next order.':'Waiting for the first Payhip sale'),
+  el('p','Payhip only sends a message when someone buys, so this changes after the first sale. If this address is already in Payhip (Settings, then Developer, webhook box, “paid” and “refunded” ticked), there is nothing else to do.'));
   const line=el('p');line.append(el('code',d.orders_address),copier(d.orders_address));box.append(line,el('p','Keep this address private. Only order numbers, products and amounts are kept here. Buyers’ details are not.','small'));o.append(box)}
- else o.append(el('p','Your Payhip store is connected. Sales and refunds count themselves.','small'));
+ else o.append(el('p','Your Payhip store is connected. Sales and refunds count themselves.'+(d.last_order_message?' Last message from Payhip: '+d.last_order_message.slice(0,10)+'.':''),'small'));
  $('productsBox').hidden=false;
 }
 (async()=>{await fetch('/api/v1/owner-device/enter',{method:'POST',credentials:'same-origin'});await products().catch(()=>{});await load()})().catch(e=>message(e.message));

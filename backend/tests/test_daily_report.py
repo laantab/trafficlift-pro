@@ -19,7 +19,8 @@ def test_report_lists_posts_with_change_and_needs_the_key(tmp_path, monkeypatch)
     text = daily_report.build()
     assert "- Jar opener (YouTube): 197 views (+47 since the last report), 1 like, 0 comments" in text
     assert "AUTOPILOT" in text and "NEWSPAPER FREE-TRIAL LINKS" in text
-    assert text.index("Jar opener") < text.index("A Season for Everyone")   # most viewed first
+    posts = text[text.index("POSTS"):]
+    assert posts.index("Jar opener") < posts.index("A Season for Everyone")   # most viewed first
 
     app = FastAPI()
     app.include_router(daily_report.router)

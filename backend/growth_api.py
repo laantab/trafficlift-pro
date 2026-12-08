@@ -367,6 +367,9 @@ def create_custom(payload: CustomVideo, request: Request):
                        (job, None, "rendering", json.dumps(lines), datetime.datetime.now().isoformat()))
         product = {"name": payload.name, "destination": payload.destination, "feature": payload.feature,
                    "prompt": "", "affiliate": False, "cover_text": payload.cover_text}
+        from backend.campaign_api import counted
+        # Treated like an affiliate link here, so an Amazon link is never put behind a counted link.
+        product = dict(product, destination=counted(dict(product, affiliate=True), "video")["destination"])
         threading.Thread(target=build_stock, args=(job, product, searches, lines), daemon=True).start()
     except Exception:
         render_lock.release()
