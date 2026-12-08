@@ -940,6 +940,53 @@ def cover(idea_id: int, request: Request):
     return Response(out.getvalue(), media_type="image/jpeg", headers={"Cache-Control": "no-store"})
 
 
+def printable_pack(guide):
+    """The guide's fill-in pages alone, as a smaller product: same cover style, no advice chapters."""
+    def name(heading):
+        bare = re.sub(r"(?i)^printable:\s*", "", heading).strip()
+        return bare[:1].upper() + bare[1:]
+    pages = [dict(section, heading=name(section["heading"])) for section in guide["sections"] if section.get("printable")]
+    if not pages:
+        raise HTTPException(409, "That guide has no printable pages.")
+    return dict(guide, kicker="Printable pack", sections=pages, sources=[],
+                subtitle=short("The %d printable page%s from %s, ready to print at home"
+                               % (len(pages), "s" * (len(pages) > 1), guide["title"]), 140))
+
+
+def approved_guide(idea_id, request):
+    studio.video_guard(request)
+    with closing(database()) as db, db:
+        row = find(db, idea_id)
+    if not row["guide"]:
+        raise HTTPException(409, "That guide is not written yet.")
+    guide = json.loads(row["guide"])
+    if editor(guide, row["problem"], row["review"], row["approved"], row["links"])["state"] != "approved":
+        raise HTTPException(409, "That guide is not approved for sale yet.")
+    return guide
+
+
+@router.get("/api/v1/pdf-ideas/{idea_id}/pack.pdf")
+def pack(idea_id: int, request: Request):
+    """Only the printable pages of an approved guide, to sell as a pack of its own."""
+    guide = printable_pack(approved_guide(idea_id, request))
+    name = (re.sub(r"[^A-Za-z0-9]+", "-", guide["title"]).strip("-") or "guide") + "-Printable-Pack"
+    return Response(pdf(guide), media_type="application/pdf",
+                    headers={"Content-Disposition": 'attachment; filename="%s.pdf"' % name, "Cache-Control": "no-store"})
+
+
+@router.get("/api/v1/pdf-ideas/{idea_id}/pack.jpg")
+def pack_picture(idea_id: int, request: Request, page: int = 1):
+    """One page of the printable pack as a picture, for a store listing. Page 1 is the cover."""
+    import pypdfium2
+    document = pypdfium2.PdfDocument(pdf(printable_pack(approved_guide(idea_id, request))))
+    if not 1 <= page <= len(document):
+        raise HTTPException(404, "The pack has %d pages." % len(document))
+    picture, out = document[page - 1].render(scale=2.2).to_pil().convert("RGB"), io.BytesIO()
+    picture.save(out, "JPEG", quality=90)
+    return Response(out.getvalue(), media_type="image/jpeg",
+                    headers={"Cache-Control": "no-store", "X-Pack-Pages": str(len(document))})
+
+
 @router.get("/api/v1/pdf-ideas/{idea_id}/guide.pdf")
 def download(idea_id: int, request: Request):
     studio.video_guard(request)

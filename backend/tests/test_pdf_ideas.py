@@ -345,3 +345,28 @@ def test_marketing_words_are_cut_on_whole_sentences_or_words():
     assert pdf_ideas.short("One. Two is a much longer sentence that will not fit here at all.", 30).endswith("…")
     assert pdf_ideas.short("A fairly long first sentence. Second one runs past the limit.", 40) == "A fairly long first sentence."
     assert pdf_ideas.blog_title("How do I get my 9 year old to read?", 7) == "How to get my 9 year old to read: 7 Things to Try This Week"
+
+
+def test_printable_pack_holds_only_the_printable_pages():
+    guide = {"title": "Raising a Reader at 9", "subtitle": "A simple plan for reluctant readers", "author": "Lonnie Brown",
+             "website": "https://www.keepitrealnow.com", "sources": [{"name": "A", "title": "B", "url": "https://a.org", "supports": "C says so"}],
+             "sections": [{"heading": "Why a child stops reading", "body": ["Advice chapter."]},
+                          {"heading": "Printable: My reading log", "body": ["Fill this in."], "printable": True,
+                           "table": {"columns": ["Date", "Book", "Minutes"], "rows": 10}},
+                          {"heading": "Printable: Questions for the teacher", "body": ["Bring this."], "printable": True,
+                           "lines": ["What level is my child reading at?"]}]}
+    pack = pdf_ideas.printable_pack(guide)
+    assert [s["heading"] for s in pack["sections"]] == ["My reading log", "Questions for the teacher"]
+    assert pack["sources"] == [] and pack["kicker"] == "Printable pack" and "2 printable pages" in pack["subtitle"]
+    pages = [page.extract_text() for page in PdfReader(io.BytesIO(pdf_ideas.pdf(pack))).pages]
+    assert len(pages) == 4 and "PRINTABLE PACK" in pages[0] and "Why a child stops reading" not in "".join(pages)
+    assert "My reading log" in pages[2] and "Questions for the teacher" in pages[3]
+    with pytest.raises(pdf_ideas.HTTPException):
+        pdf_ideas.printable_pack(dict(guide, sections=guide["sections"][:1]))
+
+
+def test_strangers_cannot_download_the_printable_pack(owner, monkeypatch):
+    monkeypatch.setenv("TRAFFICLIFT_HOSTED_VIDEO", "1")
+    monkeypatch.setenv("TRAFFICLIFT_HOSTED_VIDEO_ACCESS_TOKEN", "x" * 40)
+    assert owner.get("/api/v1/pdf-ideas/1/pack.pdf").status_code == 401
+    assert owner.get("/api/v1/pdf-ideas/1/pack.jpg").status_code == 401
