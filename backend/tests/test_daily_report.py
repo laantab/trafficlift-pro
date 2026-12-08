@@ -79,3 +79,19 @@ def test_a_failed_email_is_tried_again_later_not_at_once(tmp_path, monkeypatch):
     monkeypatch.setattr(daily_report, "last_try", 0.0)
     monkeypatch.setattr(daily_report, "send", lambda settings, text, day: tries.append("ok"))
     assert daily_report.email_tick(now) is True and tries[-1] == "ok"
+
+
+def test_report_shows_pinterest_and_tiktok_account_numbers(tmp_path, monkeypatch):
+    monkeypatch.setenv("TRAFFICLIFT_VIDEO_DIR", str(tmp_path))
+    monkeypatch.setenv("TRAFFICLIFT_FREE_VIDEO", "1")
+    monkeypatch.setattr(ad_results, "refresh_report", lambda: None)
+    assert "- Pinterest: no numbers saved yet" in daily_report.build()
+    with closing(ad_results.database()) as db, db:
+        tiktok = db.execute("SELECT id FROM subjects WHERE platform='TikTok' AND scope='Account'").fetchone()["id"]
+        ad_results.save(db, tiktok, "TikTok Studio", "Reported period", "2026-11-30", "2026-12-06", {"views": 65, "followers": 55})
+        ad_results.save(db, tiktok, "TikTok Studio", "Reported period", "2026-12-01", "2026-12-07", {"views": 3, "profile_views": 2, "followers": 56})
+    text = daily_report.build()
+    assert "PINTEREST AND TIKTOK (whole account)" in text
+    assert "- TikTok (2026-12-01 to 2026-12-07): 3 video views (-62), 2 profile views, 56 followers (+1)" in text
+    row = ad_results.Measurement(source="Pinterest Analytics", start="2026-12-01", end="2026-12-07", impressions=10, saves=1, followers=4)
+    assert row.saves == 1 and row.followers == 4

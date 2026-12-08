@@ -13,6 +13,7 @@ nothing is sent.
 """
 import hmac
 import json
+import logging
 import os
 import smtplib
 import threading
@@ -27,6 +28,7 @@ from fastapi.responses import PlainTextResponse
 
 from backend import ad_results
 
+log = logging.getLogger(__name__)
 router = APIRouter(tags=["daily report"])
 
 
@@ -71,6 +73,35 @@ def website_lines():
     for row in rows:
         counts = json.loads(row["counts"])
         lines.append(f"- {row['end']}: {number(counts.get('visitors', 0))} visitors, {number(counts.get('pageviews', 0))} page views")
+    return lines
+
+
+def account_lines():
+    """Pinterest and TikTok as whole accounts: the newest saved report for each, and the change from the one before."""
+    names = {"impressions": "impressions", "views": "video views", "clicks": "outbound clicks", "saves": "saves",
+             "profile_views": "profile views", "likes": "likes", "comments": "comments", "shares": "shares",
+             "followers": "followers"}
+    lines = []
+    with closing(ad_results.database()) as db:
+        for platform, scope, _, reference, _ in ad_results.ACCOUNTS:
+            subject = db.execute("SELECT id FROM subjects WHERE platform=? AND scope=? AND reference=?",
+                                 (platform, scope, reference)).fetchone()
+            reports = [dict(r) for r in db.execute(
+                "SELECT start,end,counts FROM reports WHERE subject=? ORDER BY end DESC, recorded DESC LIMIT 2",
+                (subject["id"],))] if subject else []
+            if not reports:
+                lines.append(f"- {platform}: no numbers saved yet")
+                continue
+            latest = json.loads(reports[0]["counts"])
+            earlier = json.loads(reports[1]["counts"]) if len(reports) > 1 and reports[1]["end"] < reports[0]["end"] else {}
+            parts = []
+            for key, name in names.items():
+                if latest.get(key) is None:
+                    continue
+                change = f" ({latest[key] - earlier[key]:+,})" if earlier.get(key) is not None else ""
+                parts.append(f"{number(latest[key])} {name}{change}")
+            period = f"{reports[0]['start']} to {reports[0]['end']}" if reports[0]["start"] else f"through {reports[0]['end']}"
+            lines.append(f"- {platform} ({period}): " + (", ".join(parts) or "no numbers yet"))
     return lines
 
 
@@ -127,7 +158,8 @@ def build(refresh=True, now=None):
         except Exception:
             pass   # Report the saved numbers when a platform cannot be reached.
     now = now or datetime.now(timezone.utc)
-    sections = [("PRODUCTS (views, clicks to the store, sales)", product_lines), ("POSTS (most viewed first)", post_lines), ("AUTOPILOT", autopilot_lines),
+    sections = [("PRODUCTS (views, clicks to the store, sales)", product_lines), ("POSTS (most viewed first)", post_lines),
+                ("PINTEREST AND TIKTOK (whole account)", account_lines), ("AUTOPILOT", autopilot_lines),
                 ("FACEBOOK REELS BY STATUS", facebook_lines), ("INSTAGRAM REELS BY STATUS", instagram_lines),
                 ("WEBSITE keepitrealnow.com", website_lines),
                 ("NEWSPAPER FREE-TRIAL LINKS", trial_lines), ("SCOREBOARD", scoreboard_lines),
@@ -218,7 +250,9 @@ def email_run():
     while not stop.wait(60):
         try:
             email_tick()
-        except Exception:
+        except Exception as problem:
+            # Say why in the server log (a changed Gmail password cancels the app password, for one).
+            log.warning("Daily report email was not sent: %s", type(problem).__name__)
             continue   # Try again later; the address above still works.
 
 

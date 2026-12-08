@@ -26,7 +26,11 @@ router = APIRouter()
 private = APIRouter(prefix="/api/v1/ad-results", dependencies=[Depends(owner)])
 Platform = Literal["YouTube","TikTok","Instagram","Facebook","LinkedIn","Amazon","Payhip","Pinterest","Website"]
 COUNT = dict(default=None, ge=0, le=10**12)
-FIELDS = ("impressions","views","clicks","orders","shipped_items","likes","comments","shares","sales_usd","commission_usd","spend_usd")
+FIELDS = ("impressions","views","clicks","orders","shipped_items","likes","comments","shares","saves","profile_views","followers","sales_usd","commission_usd","spend_usd")
+# Whole-account numbers for the places that have no post-by-post connection yet. They are read from each
+# site's own analytics page and saved here as a dated report, so the daily report can show them.
+ACCOUNTS = (("Pinterest","Account","Pinterest account","https://analytics.pinterest.com/overview/","Whole account, from Pinterest Analytics"),
+            ("TikTok","Account","4your Good Health (@hammer2085)","https://www.tiktok.com/@hammer2085","Whole account, from TikTok Studio"))
 
 
 class Subject(BaseModel):
@@ -53,6 +57,9 @@ class Measurement(BaseModel):
     likes: int | None = Field(**COUNT)
     comments: int | None = Field(**COUNT)
     shares: int | None = Field(**COUNT)
+    saves: int | None = Field(**COUNT)
+    profile_views: int | None = Field(**COUNT)
+    followers: int | None = Field(**COUNT)
 
     @model_validator(mode="after")
     def valid_period(self):
@@ -79,6 +86,7 @@ def database():
         ("Website","Account","www.keepitrealnow.com","https://www.keepitrealnow.com/",""),
         ("YouTube","Post","A Season for Everyone","https://www.youtube.com/shorts/BcxC16-eWyw","Christmas paperback Short"),
         ("Facebook","Post","A Season for Everyone","https://www.facebook.com/122166192195121238/posts/122166192171121238","Whose laugh comes to mind? Feed post"),
+        *ACCOUNTS,
     ])
     conn.commit()
     return conn
