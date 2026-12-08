@@ -95,3 +95,42 @@ def test_report_shows_pinterest_and_tiktok_account_numbers(tmp_path, monkeypatch
     assert "- TikTok (2026-12-01 to 2026-12-07): 3 video views (-62), 2 profile views, 56 followers (+1)" in text
     row = ad_results.Measurement(source="Pinterest Analytics", start="2026-12-01", end="2026-12-07", impressions=10, saves=1, followers=4)
     assert row.saves == 1 and row.followers == 4
+
+
+def test_report_is_written_to_the_log_once_a_day(tmp_path, monkeypatch, caplog):
+    monkeypatch.setenv("TRAFFICLIFT_VIDEO_DIR", str(tmp_path))
+    monkeypatch.setenv("TRAFFICLIFT_FREE_VIDEO", "1")
+    monkeypatch.setattr(ad_results, "refresh_report", lambda: None)
+    before = datetime(2026, 12, 9, 17, 0, tzinfo=timezone.utc)     # 9:00 AM Pacific
+    after = datetime(2026, 12, 9, 18, 0, tzinfo=timezone.utc)      # 10:00 AM Pacific
+    with caplog.at_level("INFO", logger="backend.daily_report"):
+        assert daily_report.log_tick(before) is False
+        assert daily_report.log_tick(after) is True
+        assert daily_report.log_tick(after) is False                # once a day
+    lines = [r.getMessage() for r in caplog.records if r.getMessage().startswith("DAILYREPORT 2026-12-09 ")]
+    assert lines[0].endswith("| TrafficLift daily report") and "001/" in lines[0]
+    assert any(line.endswith("| AUTOPILOT") for line in lines)
+    assert len(lines) == int(lines[0].split("/")[1].split("|")[0])
+
+
+def test_email_stops_trying_after_four_failures_in_a_day(tmp_path, monkeypatch):
+    monkeypatch.setenv("TRAFFICLIFT_VIDEO_DIR", str(tmp_path))
+    monkeypatch.setenv("TRAFFICLIFT_FREE_VIDEO", "1")
+    monkeypatch.setenv("TRAFFICLIFT_REPORT_EMAIL_USER", "owner@example.com")
+    monkeypatch.setenv("TRAFFICLIFT_REPORT_EMAIL_PASSWORD", "app password here")
+    monkeypatch.setattr(ad_results, "refresh_report", lambda: None)
+    monkeypatch.setattr(daily_report, "tries", {})
+    calls = []
+
+    def fail(*args):
+        calls.append(1)
+        raise OSError("no connection")
+    monkeypatch.setattr(daily_report, "send", fail)
+    now = datetime(2026, 12, 9, 18, 0, tzinfo=timezone.utc)
+    for _ in range(7):
+        monkeypatch.setattr(daily_report, "last_try", 0.0)
+        try:
+            daily_report.email_tick(now)
+        except OSError:
+            pass
+    assert len(calls) == 4

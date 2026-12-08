@@ -185,6 +185,8 @@ def daily_report(key: str):
 # ── Daily email of the same text ────────────────────────────────────────────
 EMAIL_SUBJECT = "TrafficLift raw report"
 RETRY_SECONDS = 15 * 60
+MAX_TRIES = 4          # each try rebuilds the report; stop for the day after this many failures
+tries = {}
 stop = threading.Event()
 worker = None
 last_try = 0.0
@@ -240,14 +242,58 @@ def email_tick(now=None):
         return False
     if time.time() - last_try < RETRY_SECONDS:
         return False
+    if tries.get(day, 0) >= MAX_TRIES:
+        return False
+    count = tries.get(day, 0) + 1
+    tries.clear()
+    tries[day] = count
     last_try = time.time()
     send(settings, build(now=now), day)
     record.write_text(day)
     return True
 
 
+# ── The same text in the server log ─────────────────────────────────────────
+# The scheduled assistant that writes the owner's morning email cannot always open the report address
+# or receive the site's own email. It can always read this site's log, so the day's report is written
+# there once each morning, one marked line at a time. The report holds counts only, nothing private.
+LOG_MARK = "DAILYREPORT"
+
+
+def report_time():
+    """(minutes after midnight, time zone) the morning report is due."""
+    hour, _, minute = (os.getenv("TRAFFICLIFT_REPORT_EMAIL_TIME", "").strip() or "09:45").partition(":")
+    try:
+        at = int(hour) * 60 + int(minute or 0)
+    except ValueError:
+        at = 9 * 60 + 45
+    return at, os.getenv("TRAFFICLIFT_REPORT_EMAIL_ZONE", "").strip() or "America/Los_Angeles"
+
+
+def log_tick(now=None):
+    """Write today's report to the log once, after the set time. Returns True when it was written."""
+    at, zone = report_time()
+    now = now or datetime.now(timezone.utc)
+    local = now.astimezone(ZoneInfo(zone))
+    day = local.strftime("%Y-%m-%d")
+    if local.hour * 60 + local.minute < at:
+        return False
+    record = sent_day_file().with_name("report-log-day.txt")
+    if record.exists() and record.read_text().strip() == day:
+        return False
+    record.write_text(day)      # first, so a slow or failing build is not repeated every minute
+    lines = build(now=now).splitlines()
+    for number_, line in enumerate(lines, start=1):
+        log.info("%s %s %03d/%03d| %s", LOG_MARK, day, number_, len(lines), line)
+    return True
+
+
 def email_run():
     while not stop.wait(60):
+        try:
+            log_tick()
+        except Exception as problem:
+            log.warning("Daily report was not written to the log: %s", type(problem).__name__)
         try:
             email_tick()
         except Exception as problem:
@@ -259,7 +305,7 @@ def email_run():
 @router.on_event("startup")
 def start_email():
     global worker
-    if email_settings() and (not worker or not worker.is_alive()):
+    if not worker or not worker.is_alive():
         stop.clear()
         worker = threading.Thread(target=email_run, name="daily-report-email", daemon=True)
         worker.start()
