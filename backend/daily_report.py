@@ -248,11 +248,16 @@ def email_tick(now=None):
         return False
     if time.time() - last_try < RETRY_SECONDS:
         return False
-    if tries.get(day, 0) >= MAX_TRIES:
+    # The count of tries is kept on disk, so a restart of the site does not start the day's tries over.
+    counter = record.with_name("report-email-tries.txt")
+    saved_day, _, saved = (counter.read_text().strip() if counter.exists() else "").partition(" ")
+    done = int(saved) if saved_day == day and saved.isdigit() else 0
+    if max(done, tries.get(day, 0)) >= MAX_TRIES:
         return False
-    count = tries.get(day, 0) + 1
+    count = max(done, tries.get(day, 0)) + 1
     tries.clear()
     tries[day] = count
+    counter.write_text("%s %d" % (day, count))
     last_try = time.time()
     send(settings, build(now=now), day)
     record.write_text(day)
