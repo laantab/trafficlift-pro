@@ -72,16 +72,43 @@ def callback(request: Request, state: str = '', code: str = ''):
                    params={'fields': 'open_id,display_name'}).json().get('data', {}).get('user', {})
     if not profile.get('open_id') or profile['open_id'] != grant.get('open_id'):
         raise HTTPException(409, 'TikTok could not identify this account.')
-    store.put('tiktok', 'connection', dict(token=grant['access_token'], profile=profile,
-              expires=time.time() + grant['expires_in']))
+    store.put('tiktok', 'connection', saved(grant, profile))
     result = PlainTextResponse('TikTok connected. Return to the TrafficLift tab and click Check TikTok account.')
     result.delete_cookie('tiktok_state', path='/api/v1/tiktok/callback')
     return result
 
 
+def saved(grant, profile):
+    now = time.time()
+    return dict(token=grant['access_token'], profile=profile,
+                expires=now + int(grant.get('expires_in') or 0),
+                refresh=grant.get('refresh_token', ''),
+                refresh_expires=now + int(grant.get('refresh_expires_in') or 0))
+
+
+def refreshed(grant):
+    """Renew the day-long access token with the year-long refresh token."""
+    if not grant.get('refresh') or grant.get('refresh_expires', 0) <= time.time():
+        return None
+    key, secret = credentials()
+    try:
+        fresh = requests.post(API + '/oauth/token/', timeout=60, allow_redirects=False, data=dict(
+            client_key=key, client_secret=secret, grant_type='refresh_token',
+            refresh_token=grant['refresh'])).json()
+    except (requests.RequestException, ValueError):
+        return None
+    if not fresh.get('access_token'):
+        return None
+    renewed = saved(fresh, grant['profile'])
+    store.put('tiktok', 'connection', renewed)
+    return renewed
+
+
 def connected():
     grant = store.get('tiktok', 'connection')
-    if not grant or grant['expires'] <= time.time():
+    if grant and grant['expires'] <= time.time() + 300:
+        grant = refreshed(grant)
+    if not grant:
         raise HTTPException(409, 'Click Connect TikTok to authorize the account.')
     return grant
 
