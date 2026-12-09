@@ -363,6 +363,13 @@ def test_printable_pack_holds_only_the_printable_pages():
     assert "My reading log" in pages[2] and "Questions for the teacher" in pages[3]
     with pytest.raises(pdf_ideas.HTTPException):
         pdf_ideas.printable_pack(dict(guide, sections=guide["sections"][:1]))
+    pointers = dict(guide, sections=[{"heading": "Printable: The whole plan", "body": ["Tick each one."], "printable": True, "checklist": [
+        "I listened to my child read one page and used the checklist in Chapter 2.",
+        "If reading is still very hard after four weeks, I will ask for help using Chapter 19.", "My child fills in the reading log."]}])
+    assert pdf_ideas.printable_pack(pointers)["sections"][0]["checklist"] == [
+        "I listened to my child read one page.", "If reading is still very hard after four weeks, I will ask for help.",
+        "My child fills in the reading log."]
+    assert "Chapter 2" in pointers["sections"][0]["checklist"][0]          # the guide itself is left as written
 
 
 def test_strangers_cannot_download_the_printable_pack(owner, monkeypatch):

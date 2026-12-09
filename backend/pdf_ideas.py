@@ -945,7 +945,13 @@ def printable_pack(guide):
     def name(heading):
         bare = re.sub(r"(?i)^printable:\s*", "", heading).strip()
         return bare[:1].upper() + bare[1:]
-    pages = [dict(section, heading=name(section["heading"])) for section in guide["sections"] if section.get("printable")]
+    def alone(text):      # the pack is sold without the chapters, so pointers to them come out
+        return re.sub(r"\s+(?:and\s+used\s+the\s+\w+(?:\s+\w+)?\s+in|using|with|from|in|see)\s+Chapter\s+\d+", "", text)
+
+    def page(section):
+        cleaned = {key: [alone(text) for text in section[key]] for key in ("body", "steps", "checklist", "lines") if section.get(key)}
+        return dict(section, heading=name(section["heading"]), **cleaned)
+    pages = [page(section) for section in guide["sections"] if section.get("printable")]
     if not pages:
         raise HTTPException(409, "That guide has no printable pages.")
     return dict(guide, kicker="Printable pack", sections=pages, sources=[],
