@@ -263,6 +263,10 @@ def tick(now=None):
                 db.execute("INSERT INTO runs VALUES(?,?,?)", (job, product, time.time()))
             update(product, last_day=day, job=job, note="Making today's video…")
         except HTTPException as problem:
+            if "already has an approved upload" in str(problem.detail):
+                # The same video was posted before. Skip today rather than stopping the product.
+                update(product, job="", note="Skipped today: the video matched one already posted. The next one posts tomorrow.")
+                continue
             pause(product, str(problem.detail))
         except Exception:
             pause(product, "something went wrong. Nothing was posted.")

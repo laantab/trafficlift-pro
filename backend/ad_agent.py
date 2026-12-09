@@ -53,6 +53,16 @@ def record_launch(job, product, opening):
         log.exception("Could not note the video's opening")
 
 
+def times_run(product, opening):
+    """How many earlier videos of this product used this opening."""
+    try:
+        with closing(database()) as db:
+            return db.execute("SELECT COUNT(*) FROM agent_launches WHERE product=? AND opening=?",
+                              (product, opening)).fetchone()[0]
+    except Exception:
+        return 0
+
+
 def choose_opening(product, used, order, openings, rotate):
     """The opening for the next video of this product, or None to let the campaign maker pick as before.
 

@@ -96,3 +96,14 @@ def test_runs_only_on_monday_morning(owner, monkeypatch):
     assert ad_agent.tick(MONDAY.replace(hour=8)) is None
     assert ad_agent.tick(MONDAY + datetime.timedelta(days=1)) is None
     assert "No products have Autopilot on" in ad_agent.tick(MONDAY)
+
+
+def test_a_repeated_opening_never_reuses_the_original_picture_order():
+    from backend.campaign_api import picture_order
+    images = ["a", "b", "c", "a"]
+    seen = {tuple(images)}
+    for n in range(5):
+        order = picture_order(images, n)
+        assert tuple(order) not in seen and sorted(order) == sorted(images)
+        seen.add(tuple(order))
+    assert picture_order(["x", "x", "x", "x"], 3) == ["x", "x", "x", "x"]     # one picture: nothing to change

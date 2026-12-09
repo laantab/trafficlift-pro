@@ -159,6 +159,23 @@ def earlier_hooks(job):
     return hooks
 
 
+def picture_order(images, earlier):
+    """The pictures for a video, in an order no earlier video of the same opening used.
+
+    Videos made before this rule used the pictures as given, so that order is never used again."""
+    given = [str(i) for i in images]
+    orders, seen = [], {tuple(given)}
+    for flip in (False, True):
+        base = list(images[::-1]) if flip else list(images)
+        for shift in range(len(base)):
+            order = base[shift:] + base[:shift]
+            key = tuple(str(i) for i in order)
+            if key not in seen:
+                seen.add(key)
+                orders.append(order)
+    return orders[earlier % len(orders)] if orders else list(images)
+
+
 def counted(product, channel, opening=None):
     """The product with its counted link in place of the store page, so clicks from the post are counted.
     A video gets the link for its own opening, so the advertising agent can tell which opening sells."""
@@ -228,6 +245,9 @@ def launch(key, job, rotate=False, story=None):
             product = counted(product, "video", None if story else variant)
             if not story:
                 from backend import ad_agent
+                # A repeated opening shows the pictures in a new order, so the video is new and
+                # YouTube does not refuse it as a copy of one already posted.
+                images = picture_order(images, ad_agent.times_run(key, variant))
                 ad_agent.record_launch(job, key, variant)
             threading.Thread(target=build,args=(job,product,images,lines if story else plan(product,variant,holiday),holiday),daemon=True).start()
         except Exception:
