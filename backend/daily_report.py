@@ -146,6 +146,11 @@ def blog_lines():
     return blog_writer.report_lines()
 
 
+def agent_lines():
+    from backend import ad_agent
+    return ad_agent.report_lines()
+
+
 def product_lines():
     from backend import product_results
     return product_results.report_lines()
@@ -158,7 +163,8 @@ def build(refresh=True, now=None):
         except Exception:
             pass   # Report the saved numbers when a platform cannot be reached.
     now = now or datetime.now(timezone.utc)
-    sections = [("PRODUCTS (views, clicks to the store, sales)", product_lines), ("POSTS (most viewed first)", post_lines),
+    sections = [("PRODUCTS (views, clicks to the store, sales)", product_lines), ("ADVERTISING AGENT (weekly look)", agent_lines),
+                ("POSTS (most viewed first)", post_lines),
                 ("PINTEREST AND TIKTOK (whole account)", account_lines), ("AUTOPILOT", autopilot_lines),
                 ("FACEBOOK REELS BY STATUS", facebook_lines), ("INSTAGRAM REELS BY STATUS", instagram_lines),
                 ("WEBSITE keepitrealnow.com", website_lines),

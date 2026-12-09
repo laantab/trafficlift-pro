@@ -273,6 +273,11 @@ def run():
         try:
             tick()
         except Exception:
+            pass
+        try:
+            from backend import ad_agent
+            ad_agent.tick()
+        except Exception:
             continue
 
 

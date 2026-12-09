@@ -216,7 +216,17 @@ def overview(db):
         "answered": [dict(row) for row in db.execute(
             "SELECT title, answer, answered FROM proposals WHERE answer IS NOT NULL ORDER BY id DESC LIMIT 10")],
         "signals": signals,
+        "agent": agent_summary(),
     }
+
+
+def agent_summary():
+    try:
+        from backend import ad_agent
+        return ad_agent.summary()
+    except Exception:
+        log.exception("Advertising agent summary unavailable")
+        return {"note": None, "made": None, "openings": []}
 
 
 def report_lines():
@@ -307,11 +317,15 @@ def answer(question: int, payload: Answer, request: Request):
     from backend import growth_youtube
     with closing(growth_youtube.database()) as db, db:
         tables(db)
-        row = db.execute("SELECT title FROM proposals WHERE id=? AND answer IS NULL", (question,)).fetchone()
+        row = db.execute("SELECT key, title FROM proposals WHERE id=? AND answer IS NULL", (question,)).fetchone()
         if not row:
             raise HTTPException(404, "That question is already answered.")
         today = datetime.date.today().isoformat()
         db.execute("UPDATE proposals SET answer=?, answered=? WHERE id=?", (payload.answer, today, question))
         db.execute("INSERT INTO decisions (made, text) VALUES (?,?)",
                    (today, "You answered %s to: %s" % (payload.answer.upper(), row["title"])))
+    if row["key"].startswith("agent-"):
+        from backend import ad_agent
+        ad_agent.on_answer(row["key"], payload.answer)
+    with closing(growth_youtube.database()) as db, db:
         return overview(db)

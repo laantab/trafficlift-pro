@@ -159,10 +159,14 @@ def earlier_hooks(job):
     return hooks
 
 
-def counted(product, channel):
-    """The product with its counted link in place of the store page, so clicks from the post are counted."""
+def counted(product, channel, opening=None):
+    """The product with its counted link in place of the store page, so clicks from the post are counted.
+    A video gets the link for its own opening, so the advertising agent can tell which opening sells."""
     from backend import product_results
     try:
+        if opening is not None and channel == "video":
+            return dict(product, destination=product_results.opening_link(
+                str(product["destination"]), product["name"], opening, bool(product.get("affiliate"))))
         return product_results.with_counted(product, channel)
     except Exception:
         log.exception("Counted link unavailable; posting the store page itself")
@@ -189,7 +193,6 @@ def launch(key, job, rotate=False, story=None):
             product = json.loads(saved["data"])
             photos = sorted((root()/key).glob("*.jpg"))
             images = [photos[0], photos[min(1,len(photos)-1)], photos[-1], photos[0]]
-        product = counted(product, "video")
         if not render_lock.acquire(False):
             raise HTTPException(409,"Another campaign is rendering. Try again when it finishes.")
         folder = root()/job
@@ -202,6 +205,11 @@ def launch(key, job, rotate=False, story=None):
             # Newer openings run first; the original three come last.
             order = list(range(3, openings)) + list(range(min(3, openings)))
             variant = next((i for i in order if i not in used), None)
+            if not story:
+                from backend import ad_agent
+                chosen = ad_agent.choose_opening(key, used, order, openings, rotate)
+                if chosen is not None:
+                    variant = chosen
             if story:
                 variant = -1
                 product = {**product, "story": True, "cover_text": "What would you say?"}
@@ -217,6 +225,10 @@ def launch(key, job, rotate=False, story=None):
             folder.mkdir()
             db.execute("INSERT INTO jobs VALUES (?,?,?,?)",(job,key,variant,"rendering"))
             db.commit()
+            product = counted(product, "video", None if story else variant)
+            if not story:
+                from backend import ad_agent
+                ad_agent.record_launch(job, key, variant)
             threading.Thread(target=build,args=(job,product,images,lines if story else plan(product,variant,holiday),holiday),daemon=True).start()
         except Exception:
             render_lock.release()

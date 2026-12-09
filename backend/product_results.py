@@ -105,6 +105,42 @@ def counted_link(store, name, channel, affiliate=False):
         return links_for(db, store, name).get(channel, store)
 
 
+def opening_link(store, name, opening, affiliate=False):
+    """The counted link for one video opening, so the agent can see which opening sends people to the store."""
+    with closing(database()) as db, db:
+        store = own_store(db, store)
+        if not countable(store, affiliate):
+            return store
+        links_for(db, store, name)
+        channel = "video-o%d" % opening
+        row = db.execute("SELECT code FROM tracked_links WHERE store=? AND channel=?", (store, channel)).fetchone()
+        if not row:
+            stem = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:32].strip("-") or "product"
+            code, extra = "%s-v%d" % (stem, opening + 1), 1
+            while db.execute("SELECT 1 FROM tracked_links WHERE code=?", (code,)).fetchone():
+                extra += 1
+                code = "%s-%d-v%d" % (stem, extra, opening + 1)
+            db.execute("INSERT INTO tracked_links VALUES (?,?,?,?,?)", (code, store, name, channel, datetime.date.today().isoformat()))
+            return address(code)
+        return address(row["code"])
+
+
+def counted_in(text, store):
+    """The first of this site's counted links in the text that leads to this store page, or None."""
+    with closing(database()) as db:
+        store = own_store(db, store)
+        for link in re.findall(r"https?://[^\s]+/go/[a-z0-9-]+", text or "", re.I):
+            if link.startswith(site() + "/go/") and own_store(db, link) == store:
+                return link
+    return None
+
+
+def channel_name(channel):
+    if channel.startswith("video-o") and channel[7:].isdigit():
+        return "Videos, opening %d" % (int(channel[7:]) + 1)
+    return dict(CHANNELS).get(channel, channel)
+
+
 def with_counted(product, channel):
     """A copy of a saved product whose destination is its counted link for this channel."""
     return dict(product, destination=counted_link(str(product["destination"]), product["name"], channel,
@@ -235,7 +271,7 @@ def overview(db):
         clicks = db.execute("SELECT COALESCE(SUM(clicks),0) FROM link_clicks WHERE code=?", (row["code"],)).fetchone()[0]
         week = db.execute("SELECT COALESCE(SUM(clicks),0) FROM link_clicks WHERE code=? AND day>=?",
                           (row["code"], (datetime.date.today() - datetime.timedelta(days=6)).isoformat())).fetchone()[0]
-        product["channels"].append({"channel": dict(CHANNELS).get(row["channel"], row["channel"]), "link": address(row["code"]),
+        product["channels"].append({"channel": channel_name(row["channel"]), "link": address(row["code"]),
                                     "clicks": clicks, "week": week})
     sold = {}
     for row in db.execute("SELECT product, name, COUNT(*) AS sales, SUM(cents) AS cents, MAX(currency) AS currency "

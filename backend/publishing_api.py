@@ -468,9 +468,10 @@ def queue_campaign_short(job, payload):
         raise HTTPException(409, 'The saved product for this campaign was removed.')
     short = json.loads((folder / 'shorts.json').read_text(encoding='utf-8'))
     link = _marketing_url(str(details['destination']))
-    counted = _marketing_url(str(campaign_api.counted(details, 'video')['destination']))
-    if counted in short['description']:
-        link = counted          # campaigns made since counted links were added carry the counted link
+    from backend import product_results
+    counted = product_results.counted_in(short['description'], str(details['destination']))
+    if counted:
+        link = _marketing_url(counted)   # campaigns made since counted links were added carry a counted link
     if link not in short['description']:
         raise HTTPException(422, 'Include the exact approved product link in the description.')
     if re.search(r'link\s+(?:in|below|the)\s+(?:the\s+)?(?:description|caption)|click\s+(?:the\s+)?(?:link|below)', short['description'], re.I):

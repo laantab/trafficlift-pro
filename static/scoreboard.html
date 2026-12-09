@@ -35,6 +35,10 @@ button.plain{background:white;color:#14513f}
 <h2>Each video</h2>
 <div class="card" id="videos"></div>
 
+<h2>Advertising agent</h2>
+<p class="muted">Every Monday morning it reads which video openings send people to your store. It uses more of the ones that work, stops the ones nobody clicks, and tests one new opening a week. Bigger changes come to you above as yes-or-no questions.</p>
+<div class="card"><p id="agentWhen" class="muted"></p><div id="agentNote"></div><ul id="agentOpenings"></ul></div>
+
 <h2>What it changed</h2>
 <div class="card"><ul id="log"></ul></div>
 <div id="answeredBox" hidden><h2>Your answers</h2><div class="card"><ul id="answered"></ul></div></div>
@@ -75,6 +79,10 @@ function render(d){
  el('toggle').textContent=d.auto?'Turn automatic choice off':'Turn automatic choice on';
  el('toggle').onclick=async()=>{try{render(await api('/api/v1/scoreboard/settings',{auto:!d.auto}))}catch(x){say(x.message)}};
  el('log').replaceChildren(...(d.decisions.length?d.decisions.map(r=>text('li',r.made+' · '+r.text)):[text('li','Nothing changed yet.','muted')]));
+ const a=d.agent||{openings:[]};
+ el('agentWhen').textContent=a.made?'Last weekly look: '+a.made:'The first weekly look is next Monday morning.';
+ el('agentNote').replaceChildren(...(a.note?a.note.split('\n').map(line=>text('p',line)):[]));
+ el('agentOpenings').replaceChildren(...a.openings.map(o=>text('li',o.product+' · “'+o.opening+'” · '+o.status)));
  el('answeredBox').hidden=!d.answered.length;
  el('answered').replaceChildren(...d.answered.map(r=>text('li',r.answered+' · '+r.answer.toUpperCase()+' · '+r.title)));
 }
