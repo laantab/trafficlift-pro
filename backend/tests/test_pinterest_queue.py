@@ -36,7 +36,7 @@ def test_schedule_publish_and_track_once(tmp_path, monkeypatch):
     with pins.database() as db: db.execute("UPDATE pins SET due=0")
     pins.tick()
     pins.tick()
-    assert len(created)==1 and created[0]["link"].endswith("/go/a-season-for-everyone-pinterest")
+    assert len(created)==1 and "tag=keepitreal039-20" in created[0]["link"]
     assert pins.history(campaign)[0]["state"]=="published and tracked"
     # A published Pin is never queued twice, but one that never reached the board can be approved again.
     assert pins.schedule(campaign,selection)[0]["state"]=="published and tracked"

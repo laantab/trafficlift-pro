@@ -10,9 +10,9 @@ from pathlib import Path
 ASSETS = Path(__file__).with_name("campaign_assets")
 HOLIDAY = {
     "name": "A Season for Everyone", "format": "paperback",
-    "destination": "https://www.amazon.com/dp/B0HPQFZJQD",
+    "destination": "https://www.amazon.com/dp/B0HPQFZJQD?tag=keepitreal039-20",
     "feature": "Christmas coloring scenes paired with personal reflection prompts",
-    "prompt": "Something that makes me smile is…", "affiliate": False,
+    "prompt": "Something that makes me smile is…", "affiliate": True,
 }
 HOLIDAY_HOOKS = [
     ("Who makes you smile before they even say hello?", "Write their name here."),
