@@ -113,3 +113,16 @@ def test_with_the_payhip_api_key_saved_only_that_store_is_believed(owner, monkey
     assert store.post(hook, json=order(signature=hashlib.sha256(b"key123").hexdigest())).status_code == 200
     data = owner.get("/api/v1/product-results").json()
     assert data["orders_state"] == "connected" and data["last_order_message"]
+
+
+
+def test_product_moved_to_tagged_amazon_link_posts_the_new_link(owner, monkeypatch):
+    plain = "https://www.amazon.com/dp/B0TEST1234"
+    tagged = plain + "?tag=keepitreal039-20"
+    with product_results.database() as db:
+        product_results.links_for(db, plain, "Moon Book")
+    monkeypatch.setattr(product_results, "catalog", lambda: [("Moon Book", tagged, True)])
+    data = owner.get("/api/v1/product-results").json()
+    moon = [p for p in data["products"] if p["name"] == "Moon Book"]
+    assert len(moon) == 1 and moon[0]["store"] == tagged
+    assert moon[0]["channels"] and all(c["link"] == tagged for c in moon[0]["channels"])

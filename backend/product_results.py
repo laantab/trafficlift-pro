@@ -158,6 +158,13 @@ def catalog():
     return found
 
 
+def safe_catalog():
+    try:
+        return catalog()
+    except Exception:
+        return []
+
+
 def register_catalog(db):
     """Give every saved product its counted links, so each one has a row on the Analytics page."""
     for name, store, affiliate in catalog():
@@ -287,8 +294,19 @@ def overview(db):
                          views=sum(post["views"] for post in watched) if watched else None, posts=watched,
                          sales=sale["sales"] if sale else 0, money=round(sale["cents"] / 100, 2) if sale else 0.0,
                          currency=sale["currency"] if sale else "USD", clicks_note=None))
+    current = {name: store for name, store, _ in safe_catalog()}
     for row in db.execute("SELECT * FROM direct_products ORDER BY name").fetchall():
         if row["store"] in products:
+            continue
+        if current.get(row["name"]) != row["store"]:
+            continue        # an old store page this product no longer uses
+        earlier = next((r for r in rows if r["name"] == row["name"]), None)
+        if earlier:
+            # The product moved to a store page that is linked directly (such as a tagged Amazon link).
+            # Keep its earlier click counts, but every link to post from now on is the new page.
+            earlier["store"] = row["store"]
+            earlier["channels"] = [dict(channel, link=row["store"]) for channel in earlier["channels"]]
+            earlier["clicks_note"] = "New clicks are counted in Amazon's own report"
             continue
         watched = [{"where": platform, "post": label, "views": views} for label, platform, views in posts
                    if row["name"].lower() in label.lower()]
