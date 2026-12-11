@@ -8,11 +8,13 @@
 // hands it to that tab only. It never sends anywhere but pinterest.com.
 (async () => {
   const say = text => { document.getElementById('message').textContent = text };
-  const id = new URLSearchParams(location.search).get('video') || '';
+  const query = new URLSearchParams(location.search);
+  const campaign = query.get('campaign') || '';
+  const id = campaign || query.get('video') || '';
   if (!/^[0-9a-f]{32}$/.test(id)) return say('This link is missing its video.');
   if (!window.opener) return say('Open this from the Pinterest Create Pin tab.');
   try {
-    const response = await fetch('/api/v1/growth/videos/' + id + '/video', { credentials: 'same-origin', cache: 'no-store' });
+    const response = await fetch(campaign ? '/api/v1/ad-campaigns/' + id + '/video' : '/api/v1/growth/videos/' + id + '/video', { credentials: 'same-origin', cache: 'no-store' });
     if (response.status === 401) return say('Unlock the owner area in TrafficLift first, then try again.');
     if (!response.ok) return say('That video is not ready.');
     const bytes = await response.arrayBuffer();

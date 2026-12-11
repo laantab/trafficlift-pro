@@ -85,6 +85,24 @@ def plans():
     return rows
 
 
+@router.get("/latest-videos", dependencies=[Depends(pinterest_queue.owner)])
+def latest_videos():
+    """Each product's newest finished Autopilot video, for posting by hand where automatic posting is not allowed yet."""
+    names = product_names()
+    with closing(database()) as db:
+        runs = [dict(r) for r in db.execute("SELECT job, product, made FROM runs ORDER BY made DESC")]
+    newest = {}
+    with closing(campaign_api.database()) as db:
+        for run in runs:
+            if run["product"] in newest:
+                continue
+            row = db.execute("SELECT status FROM jobs WHERE id=?", (run["job"],)).fetchone()
+            if row and row[0] == "ready" and (campaign_api.root() / run["job"] / "video.mp4").is_file():
+                newest[run["product"]] = {"product": run["product"], "name": names.get(run["product"], "Removed product"),
+                                          "job": run["job"], "made": run["made"]}
+    return list(newest.values())
+
+
 @router.post("", dependencies=[Depends(pinterest_queue.owner)])
 def save_plan(plan: Plan):
     return save(plan)
