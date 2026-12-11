@@ -74,6 +74,29 @@ def products(request: Request):
             {"id":row["id"], "name":json.loads(row["data"])["name"]} for row in db.execute("SELECT * FROM products")]
 
 
+class StoreLink(BaseModel):
+    destination: HttpUrl
+    affiliate: bool = False
+
+
+@router.post("/api/v1/campaign-products/{key}/link")
+def change_store_link(key: str, link: StoreLink, request: Request):
+    """Point a saved product at a new store page (for example, an Amazon link with the owner's Associates tag).
+    Only posts made after the change use it."""
+    studio.video_guard(request)
+    if request.headers.get("origin", "").rstrip("/") != str(request.base_url).rstrip("/"):
+        raise HTTPException(403, "Change the link from TrafficLift.")
+    with database() as db:
+        row = db.execute("SELECT data FROM products WHERE id=?", (key,)).fetchone()
+        if not row:
+            raise HTTPException(404, "Choose a saved product first.")
+        data = json.loads(row["data"])
+        data["destination"] = str(link.destination)
+        data["affiliate"] = link.affiliate
+        db.execute("UPDATE products SET data=? WHERE id=?", (json.dumps(data), key))
+    return {"id": key, "name": data["name"], "destination": data["destination"], "affiliate": data["affiliate"]}
+
+
 @router.post("/api/v1/campaign-products")
 def save_product(product: Product, request: Request):
     from PIL import Image, ImageOps
