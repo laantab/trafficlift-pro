@@ -148,12 +148,16 @@ def build(job, product, images, lines, holiday=False):
     try:
         from backend.campaigns import own_hooks
         if not holiday and not product.get("story") and not own_hooks(product):
-            from backend import viral_hooks
+            from backend import hook_check, viral_hooks
+            # The built-in opening is checked before the video is made. A stronger written one replaces it.
             written = viral_hooks.write(product, earlier_hooks(job))
-            if written:
+            if written and written["score"] >= hook_check.hook_score(lines[0]):
                 lines = [written["hook"], *lines[1:]]
                 product = {**product, "cover_text": written["cover"]}
+                if written["title"]:
+                    product["title_text"] = written["title"]
         render_campaign(root()/job, product, images, lines)
+        remember_title(job, product["name"])
         status = "ready"
     except EditorialHold:
         log.exception("Campaign held by editorial review")
@@ -167,6 +171,28 @@ def build(job, product, images, lines, holiday=False):
                 db.execute("UPDATE jobs SET status=? WHERE id=?",(status,job))
         finally:
             render_lock.release()
+
+
+def remember_title(job, name):
+    """Keep which product a video's title belongs to, so the Analytics page can match a title without the name."""
+    try:
+        title = json.loads((root()/job/"shorts.json").read_text(encoding="utf-8"))["title"]
+        with database() as db:
+            db.execute("CREATE TABLE IF NOT EXISTS titles (title TEXT PRIMARY KEY, product TEXT NOT NULL)")
+            db.execute("INSERT OR REPLACE INTO titles VALUES (?,?)", (title.strip().casefold(), name))
+    except Exception:
+        log.exception("Could not note the video's title")
+
+
+def titled_product(title):
+    """The product name a video title was made for, or None."""
+    try:
+        with database() as db:
+            db.execute("CREATE TABLE IF NOT EXISTS titles (title TEXT PRIMARY KEY, product TEXT NOT NULL)")
+            row = db.execute("SELECT product FROM titles WHERE title=?", (str(title or "").strip().casefold(),)).fetchone()
+        return row[0] if row else None
+    except Exception:
+        return None
 
 
 def earlier_hooks(job):

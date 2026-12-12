@@ -12,27 +12,26 @@ import re
 
 log = logging.getLogger(__name__)
 
-PROMPT = """You are writing the first two seconds of a 15-second vertical video ad
+PROMPT = """You are writing the first seconds of a 15-second vertical video ad
 for Pinterest, YouTube Shorts, TikTok and Reels.
 
 PRODUCT: {name}
 VERIFIED FACT (the next line of the video says this; do not restate or add to it): {feature}
 OPENINGS ALREADY USED (write something clearly different): {earlier}
 
-Write ONE spoken hook that stops the scroll, 12 words or fewer, using ONE of these angles:
-- a surprising question the buyer would ask
-- a "what if" about someone they love
-- a before-and-after in one sentence
-- a "nobody tells you this" lead-in to the verified fact
-
-Also write COVER TEXT: 2 to 4 words that create curiosity.
+Write FIVE different options. Each option has:
+- HOOK: one spoken opening line of 10 to 22 words. Say "you" or "your" in the first six words.
+  Name what it costs the buyer to keep doing things the current way, or what they are about to
+  waste. End on a question the video answers, and do not answer it in the same line.
+- TITLE: a YouTube title of 50 characters or fewer, using different words from the cover text.
+- COVER: 2 or 3 words of on-screen text that create curiosity.
 
 RULES
 - Talk like a real person telling a friend. No hype words such as "amazing" or "game-changer".
 - Make no claim about the product. No prices, numbers, guarantees, results or "best".
 - No hashtags, emoji, links or quotation marks.
 
-Return only JSON: {{"hook": "...", "cover": "..."}}"""
+Return only JSON: {{"options": [{{"hook": "...", "title": "...", "cover": "..."}}, ...]}}"""
 
 _BLOCKED = re.compile(r"[\d$%#@<>{}\[\]\"“”]|https?:|www\.|\b(?:best|guarantee\w*|cure\w*|proven|free|"
                       r"amazing|game[- ]changer|miracle|risk[- ]free)\b", re.I)
@@ -55,18 +54,35 @@ def ask(prompt):
 
 
 def write(product, earlier=()):
-    """Return {'hook','cover'} or None when the built-in opening should be used."""
+    """Return the strongest {'hook','cover','title','score'} or None when the built-in opening should be used.
+
+    Five options are asked for and each is scored by hook_check; the one with the strongest opening
+    (then the strongest title) wins. A title that fails the screen is dropped, not the option."""
     if not os.getenv("OPENAI_API_KEY", "").strip():
         return None
+    from backend import hook_check
     try:
         answer = json.loads(ask(PROMPT.format(name=product["name"], feature=product["feature"],
                                               earlier="; ".join(earlier[-12:]) or "none")))
-        hook = re.sub(r"\s+", " ", str(answer["hook"])).strip()
-        cover = re.sub(r"\s+", " ", str(answer["cover"])).strip()
+        options = answer.get("options") if isinstance(answer.get("options"), list) else [answer]
     except Exception:
         log.warning("AI opening unavailable; using a built-in opening")
         return None
-    if (not acceptable(hook, 14, 90) or not acceptable(cover, 4, 26)
-            or hook.casefold() in {e.casefold() for e in earlier}):
-        return None
-    return {"hook": hook, "cover": cover}
+    used = {e.casefold() for e in earlier}
+    best = None
+    for option in options[:8]:
+        try:
+            hook = re.sub(r"\s+", " ", str(option["hook"])).strip()
+            cover = re.sub(r"\s+", " ", str(option["cover"])).strip()
+            title = re.sub(r"\s+", " ", str(option.get("title") or "")).strip()
+        except (KeyError, TypeError):
+            continue
+        if not acceptable(hook, 24, 150) or not acceptable(cover, 4, 26) or hook.casefold() in used:
+            continue
+        if not acceptable(title, 12, 60):
+            title = ""
+        found = {"hook": hook, "cover": cover, "title": title, "score": hook_check.hook_score(hook)}
+        rank = (found["score"], hook_check.title_check(title, cover)["score"] if title else -1)
+        if best is None or rank > best[0]:
+            best = (rank, found)
+    return best[1] if best else None
