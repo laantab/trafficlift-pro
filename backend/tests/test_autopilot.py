@@ -83,9 +83,12 @@ def test_openings_fit_the_editor_and_ai_hooks_are_screened(monkeypatch):
         lines = campaigns.plan(product, index)
         campaign_editor.check_copy(product, lines, campaigns.posts(product, lines))
         short = campaigns.shorts_package(product, lines)
-        # YouTube allows 100 characters. The title leads with the spoken opening and still names the product.
-        assert len(short["title"]) <= 100 and 1 <= len(short["cover_text"].split()) <= 4
-        assert short["title"].startswith(lines[0]) and product["name"] in short["title"]
+        # A buyer opening brings its own title: short enough for a phone, with a number or a date, sharing no
+        # cover words, and still matched back to its product without carrying the product's name.
+        assert len(short["title"]) <= 50 and 1 <= len(short["cover_text"].split()) <= 3
+        assert any(ch.isdigit() for ch in short["title"]) and short["title"] == campaigns.BUYER_TITLES[lines[0]]
+        assert campaigns.titled_product(short["title"]) == "comic book creator"
+        assert campaigns.about("Comic Book Creator", short["title"]) and not campaigns.about("Orbit Lamp", short["title"])
     openings = {campaigns.plan(product, index)[0] for index in range(len(campaigns.PRODUCT_HOOKS))}
     assert len(openings) == len(campaigns.PRODUCT_HOOKS) and not any("Comic Book Creator" in hook for hook in openings)
     plain = {**product, "name": "Orbit Lamp"}              # a product with no openings of its own keeps the general ones
@@ -235,3 +238,21 @@ def test_daily_plans_are_unchanged_and_the_offer_line_sits_above_the_link():
     campaign_editor.check_copy(product, lines, drafts)                    # the editor still accepts it
     plain = campaigns.posts({**product, "offer": ""}, lines)
     assert all(product["offer"] not in text and text.splitlines()[-1] == product["destination"] for text in plain.values())
+
+
+def test_christmas_openings_sit_out_after_december_25_and_old_titles_still_match(monkeypatch):
+    product = {"name": "What Happened on the Day I Was Born"}
+    monkeypatch.setattr(campaigns, "in_christmas_season", lambda today=None: True)
+    assert len(campaigns.own_hooks(product)) == 12
+    monkeypatch.setattr(campaigns, "in_christmas_season", lambda today=None: False)
+    after = campaigns.own_hooks(product)
+    assert len(after) == 8 and not any("Christmas" in hook or "Dec 25" in hook for hook in after)
+    assert not any("Christmas" in hook or "Dec 25" in hook for hook in campaigns.own_hooks({"name": "Comic Book Creator"}))
+    monkeypatch.undo()
+    from datetime import date
+    assert campaigns.in_christmas_season(date(2026, 12, 25)) and not campaigns.in_christmas_season(date(2026, 12, 26))
+    assert len(set(campaigns.BUYER_TITLES.values())) == len(campaigns.BUYER_TITLES) == 24
+    # a post made before the new titles still carries the product's name and still counts for it
+    assert campaigns.about("Comic Book Creator", "Still need a gift for a grandchild? | Comic Book Creator")
+    assert campaigns.about("What Happened on the Day I Was Born", "Stop gift hunting before Dec 25")
+    assert not campaigns.about("Comic Book Creator", "Stop gift hunting before Dec 25")

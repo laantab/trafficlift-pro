@@ -1,4 +1,5 @@
 """Book and product campaigns using local narration and owner-supplied artwork."""
+import datetime
 import json
 import math
 import os
@@ -42,34 +43,91 @@ PRODUCT_HOOKS = [hook for hook, _, _ in PRODUCT_OPENINGS]
 # Each is (spoken hook, cover cue).
 BUYER_OPENINGS = {
     "what happened on the day i was born": [
-        ("What do you give the person who already has everything?", "Has everything?"),
-        ("What was the world doing the day you were born?", "The day you were born"),
-        ("Still need a gift for Grandpa?", "Gift for Grandpa?"),
-        ("Who do you know with a big birthday coming up?", "Big birthday?"),
-        ("A gift you print at home. No shipping to wait for.", "No shipping"),
-        ("What was happening the day your mom was born?", "For Mom"),
-        ("Looking for a gift that is about them, not just for them?", "About them"),
-        ("Tired of giving gift cards?", "Not a gift card"),
-        ("Someone turning fifty, sixty or seventy this year?", "Milestone birthday?"),
-        ("Running late on a gift?", "Running late?"),
-        ("Who do you know that would love What Happened on the Day I Was Born?", "Tag someone"),
-        ("What would the front page say the day you were born?", "Your front page"),
+        ("What do you give someone who has everything? Before you buy 1 more thing, see this.", "Not More Stuff"),
+        ("You know someone turning 70. Before you guess at a gift, see what happened that day.", "Stop Guessing"),
+        ("Before you pay for shipping, stop. Why not print this gift at home tonight?", "No Waiting"),
+        ("You have until Dec 25. What was the world doing the day Mom was born?", "Her Front Page"),
+        ("What was happening the day your mom was born? Print it before Christmas.", "She Was Born"),
+        ("Running late on a gift? Stop. You can print this 1 before the stores open.", "Running Behind?"),
+        ("You only turn 60 once. What did the newspaper say the day you arrived?", "Your Headline"),
+        ("You can stop hunting for a gift. Print the day they were born before Christmas.", "Print Their Day"),
+        ("Tired of gift cards? Before you buy 1 more, see their birthday front page.", "Their Newspaper"),
+        ("Your grandkids never saw the world you were born into. What would the front page show them?", "Your World"),
+        ("You have 1 name left on your list. Why not print the day they were born?", "Last Gift"),
+        ("Which headline ran the day you were born? Most people never find out, but you can.", "Find Out"),
     ],
     "comic book creator": [
-        ("What if your kid was the hero of the comic book?", "Your kid, the hero"),
-        ("Skip one toy this year. Make them the hero instead.", "Skip one toy"),
-        ("Which kid in your family would love to be a superhero?", "Tag someone"),
-        ("A gift with their own face in the story.", "Their face inside"),
-        ("Still need a gift for a grandchild?", "For a grandchild?"),
-        ("Too late to ship a gift? This one prints at home.", "Prints at home"),
-        ("Does your kid already have every toy?", "Has every toy?"),
-        ("What superhero would your child be?", "Which hero?"),
-        ("Looking for a gift you cannot find in a store?", "Not in stores"),
-        ("Your child's photo, turned into a superhero comic.", "From one photo"),
-        ("Got a comic book fan in the family?", "Comic fan?"),
-        ("A birthday coming up for a kid who loves heroes?", "Hero birthday?"),
+        ("Your grandchild has every toy. Before you buy 1 more, what if they starred in a comic?", "Starring Them"),
+        ("Stop buying your kid another toy before you see what 1 photo can become.", "Skip The Toy"),
+        ("Never sure what to get a grandchild? Before you guess, you only need 1 photo.", "For Grandkids"),
+        ("Before you check out with 1 more toy, ask which superhero your kid would be.", "Which Hero?"),
+        ("You have a comic fan at home. Before their birthday, see what 1 photo can do.", "They Star"),
+        ("Why waste money on 1 more toy when you could make your kid the superhero?", "Your Kid Stars"),
+        ("You will never find this gift in a store. Why? It starts with 1 photo of your child.", "Not In Stores"),
+        ("Before you wrap 1 more toy, see your kid as the hero of a comic book.", "Comic Book Hero"),
+        ("Too late to ship? Stop worrying. You can print this superhero comic before Dec 25.", "Prints At Home"),
+        ("You need 1 photo. What superhero would your child turn into?", "Find Out"),
+        ("You upload 1 photo. Your child becomes the superhero. Why buy another toy?", "Not A Toy"),
+        ("Before you waste another birthday on a toy, why not make them the comic hero?", "They're The Hero"),
     ],
 }
+# The YouTube title that goes with each opening above. A title is short enough to read on a phone,
+# carries a number or a date, and says something the cover cue does not. It does not carry the
+# product's name, so titled_product() below is how a post is matched back to its product.
+BUYER_TITLES = {
+    "What do you give someone who has everything? Before you buy 1 more thing, see this.": "Has it all? Give them 1 day instead",
+    "You know someone turning 70. Before you guess at a gift, see what happened that day.": "Turning 70? Print the day they were born",
+    "Before you pay for shipping, stop. Why not print this gift at home tonight?": "0 shipping: the gift you print tonight",
+    "You have until Dec 25. What was the world doing the day Mom was born?": "Dec 25 gift for Mom you print at home",
+    "What was happening the day your mom was born? Print it before Christmas.": "Mom's birthday front page, ready by Dec 25",
+    "Running late on a gift? Stop. You can print this 1 before the stores open.": "Late gift? Print this 1 at home tonight",
+    "You only turn 60 once. What did the newspaper say the day you arrived?": "Turning 60? See your birthday front page",
+    "You can stop hunting for a gift. Print the day they were born before Christmas.": "Stop gift hunting before Dec 25",
+    "Tired of gift cards? Before you buy 1 more, see their birthday front page.": "Before you buy 1 more gift card, watch this",
+    "Your grandkids never saw the world you were born into. What would the front page show them?": "Show the grandkids the day you were born: 1 gift",
+    "You have 1 name left on your list. Why not print the day they were born?": "1 name left on your Christmas list?",
+    "Which headline ran the day you were born? Most people never find out, but you can.": "Which headline ran on your birthday? 1 way to see",
+    "Your grandchild has every toy. Before you buy 1 more, what if they starred in a comic?": "Grandchild has every toy? Try 1 comic",
+    "Stop buying your kid another toy before you see what 1 photo can become.": "1 photo turns your kid into a superhero",
+    "Never sure what to get a grandchild? Before you guess, you only need 1 photo.": "Gift for a grandchild from just 1 photo",
+    "Before you check out with 1 more toy, ask which superhero your kid would be.": "Don't buy 1 more toy until you see this",
+    "You have a comic fan at home. Before their birthday, see what 1 photo can do.": "For the comic fan: 1 photo, their own story",
+    "Why waste money on 1 more toy when you could make your kid the superhero?": "Skip 1 toy. Make them the hero instead",
+    "You will never find this gift in a store. Why? It starts with 1 photo of your child.": "The 1 gift you can't find in a store",
+    "Before you wrap 1 more toy, see your kid as the hero of a comic book.": "Before you wrap 1 more toy, watch this",
+    "Too late to ship? Stop worrying. You can print this superhero comic before Dec 25.": "Too late to ship? Print it by Dec 25",
+    "You need 1 photo. What superhero would your child turn into?": "Which superhero is your child? 1 photo",
+    "You upload 1 photo. Your child becomes the superhero. Why buy another toy?": "Upload 1 photo, get a superhero comic",
+    "Before you waste another birthday on a toy, why not make them the comic hero?": "Birthday gift: 1 comic starring your kid",
+}
+# Openings that name Christmas. They take their turn from November 1 to December 25 and sit out the rest of the year.
+CHRISTMAS_OPENINGS = {
+    "You have until Dec 25. What was the world doing the day Mom was born?",
+    "What was happening the day your mom was born? Print it before Christmas.",
+    "You can stop hunting for a gift. Print the day they were born before Christmas.",
+    "You have 1 name left on your list. Why not print the day they were born?",
+    "Too late to ship? Stop worrying. You can print this superhero comic before Dec 25.",
+}
+
+
+def in_christmas_season(today=None):
+    today = today or datetime.date.today()
+    return (today.month == 11) or (today.month == 12 and today.day <= 25)
+
+
+def titled_product(title):
+    """The lower-case name of the product a written title belongs to, or None."""
+    wanted = str(title or "").strip().casefold()
+    for name, written in BUYER_OPENINGS.items():
+        if any(BUYER_TITLES.get(hook, "").casefold() == wanted for hook, _ in written):
+            return name
+    return None
+
+
+def about(name, label):
+    """True when a post's title belongs to this product: it names it, or it is one of its written titles."""
+    name = str(name or "").strip().casefold()
+    return bool(name) and (name in str(label or "").casefold() or titled_product(label) == name)
 
 
 def buyer_openings(product):
@@ -78,7 +136,10 @@ def buyer_openings(product):
 
 def own_hooks(product):
     """The spoken openings this product brings: the ones saved with it, or the ones written for its buyer."""
-    return product.get("hooks") or [hook for hook, _ in buyer_openings(product)]
+    written = [hook for hook, _ in buyer_openings(product)]
+    if not in_christmas_season():
+        written = [hook for hook in written if hook not in CHRISTMAS_OPENINGS] or written
+    return product.get("hooks") or written
 
 
 def plan(product, index, holiday=False):
@@ -135,6 +196,9 @@ def shorts_package(product, lines):
         led = hook if name.casefold() in hook.casefold() else f"{hook} | {name}"
         if len(led) <= 100:
             title = led
+        # An opening written for this product's buyer brings its own short title.
+        if titled_product(BUYER_TITLES.get(hook)) == name.casefold():
+            title = BUYER_TITLES[hook]
     disclosure = "I earn a commission through this link. " if product["affiliate"] else ""
     description = f"{disclosure}{name} — {product['feature'].rstrip('.')}.\n{lines[-1]}\n{offer(product)}{product['destination']}"
     return {"format": "Product Reel", "title": title, "cover_text": cover, "hook": lines[0],

@@ -23,6 +23,8 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from fastapi import APIRouter, HTTPException, Request
+
+from backend import campaigns
 from fastapi.responses import RedirectResponse
 
 from backend import growth_api
@@ -311,7 +313,7 @@ def overview(db):
     for store, product in products.items():
         sale = sold.pop(product_key(store), None)
         watched = [{"where": platform, "post": label, "views": views} for label, platform, views in posts
-                   if product["name"].lower() in label.lower()]
+                   if campaigns.about(product["name"], label)]
         rows.append(dict(product, clicks=sum(channel["clicks"] for channel in product["channels"]),
                          week=sum(channel["week"] for channel in product["channels"]),
                          views=sum(post["views"] for post in watched) if watched else None, posts=watched,
@@ -332,7 +334,7 @@ def overview(db):
             earlier["clicks_note"] = "New clicks are counted in Amazon's own report"
             continue
         watched = [{"where": platform, "post": label, "views": views} for label, platform, views in posts
-                   if row["name"].lower() in label.lower()]
+                   if campaigns.about(row["name"], label)]
         rows.append({"name": row["name"], "store": row["store"], "channels": [], "clicks": None, "week": None,
                      "views": sum(post["views"] for post in watched) if watched else None, "posts": watched,
                      "sales": 0, "money": 0.0, "currency": "USD",
