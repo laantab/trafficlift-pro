@@ -2,7 +2,7 @@ import json
 import zipfile
 from datetime import datetime, timezone
 
-from backend import autopilot, campaign_api, campaign_editor, campaigns, facebook_publisher as fb, pinterest_queue as pins, viral_hooks
+from backend import autopilot, campaign_api, campaign_editor, campaigns, facebook_publisher as fb, hook_check, pinterest_queue as pins, viral_hooks
 
 
 def ready(job):
@@ -100,7 +100,8 @@ def test_openings_fit_the_editor_and_ai_hooks_are_screened(monkeypatch):
     assert viral_hooks.write(product) is None
     monkeypatch.setenv("OPENAI_API_KEY", "test")
     monkeypatch.setattr(viral_hooks, "ask", lambda prompt: json.dumps({"hook": "What if your kid was the hero?", "cover": "Meet the hero"}))
-    assert viral_hooks.write(product) == {"hook": "What if your kid was the hero?", "cover": "Meet the hero"}
+    assert viral_hooks.write(product) == {"hook": "What if your kid was the hero?", "cover": "Meet the hero", "title": "",
+                                          "score": hook_check.hook_score("What if your kid was the hero?")}
     assert viral_hooks.write(product, ["what if your kid was the hero?"]) is None
     assert campaigns.shorts_package({**product, "cover_text": "Meet the hero"}, ["What if your kid was the hero?", "a", "b", "c"])["cover_text"] == "Meet the hero"
     for bad in ["Guaranteed to be the best gift", "Save 50% today on this", "See https://example.com now"]:
@@ -256,3 +257,31 @@ def test_christmas_openings_sit_out_after_december_25_and_old_titles_still_match
     assert campaigns.about("Comic Book Creator", "Still need a gift for a grandchild? | Comic Book Creator")
     assert campaigns.about("What Happened on the Day I Was Born", "Stop gift hunting before Dec 25")
     assert not campaigns.about("Comic Book Creator", "Stop gift hunting before Dec 25")
+
+
+def test_the_strongest_written_opening_wins_and_its_title_is_kept_for_analytics(tmp_path, monkeypatch):
+    setup(tmp_path, monkeypatch)
+    product = {"name": "Maya and the Missing Moon", "destination": "https://keepitrealnow.com/maya",
+               "feature": "A bedtime picture book for ages 3 to 7", "prompt": "", "affiliate": False}
+    weak = {"hook": "A sweet bedtime story for little ones.", "title": "A sweet bedtime story", "cover": "Bedtime"}
+    strong = {"hook": "You are losing bedtime every night. Why does your child still fight sleep before the last page?",
+              "title": "Why your child fights sleep at bedtime", "cover": "Lights out"}
+    monkeypatch.setenv("OPENAI_API_KEY", "test")
+    monkeypatch.setattr(viral_hooks, "ask", lambda prompt: json.dumps({"options": [weak, strong]}))
+    chosen = viral_hooks.write(product)
+    assert chosen["hook"] == strong["hook"] and chosen["title"] == strong["title"]
+    assert chosen["score"] >= hook_check.HOOK_PASS > hook_check.hook_score(weak["hook"])
+    lines = campaigns.plan(product, 3)
+    assert hook_check.hook_score(lines[0]) < chosen["score"]          # the built-in opening is the weaker one
+    short = campaigns.shorts_package({**product, "cover_text": chosen["cover"], "title_text": chosen["title"]},
+                                     [chosen["hook"], *lines[1:]])
+    assert short["title"] == strong["title"] and short["checks"]["opening"] == chosen["score"]
+    job = "a" * 32
+    (campaign_api.root() / job).mkdir(parents=True, exist_ok=True)
+    (campaign_api.root() / job / "shorts.json").write_text(json.dumps(short), encoding="utf-8")
+    campaign_api.remember_title(job, product["name"])
+    assert campaigns.about("Maya and the Missing Moon", "Why your child fights sleep at bedtime")
+    assert not campaigns.about("Comic Book Creator", "Why your child fights sleep at bedtime")
+    # a title the screen refuses is dropped, and the opening still counts
+    monkeypatch.setattr(viral_hooks, "ask", lambda prompt: json.dumps({"options": [{**strong, "title": "The best bedtime book ever"}]}))
+    assert viral_hooks.write(product)["title"] == ""

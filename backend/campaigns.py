@@ -127,7 +127,15 @@ def titled_product(title):
 def about(name, label):
     """True when a post's title belongs to this product: it names it, or it is one of its written titles."""
     name = str(name or "").strip().casefold()
-    return bool(name) and (name in str(label or "").casefold() or titled_product(label) == name)
+    if not name:
+        return False
+    if name in str(label or "").casefold() or titled_product(label) == name:
+        return True
+    try:        # a title written fresh for one video, kept when the video was made
+        from backend import campaign_api
+        return str(campaign_api.titled_product(label) or "").casefold() == name
+    except Exception:
+        return False
 
 
 def buyer_openings(product):
@@ -199,10 +207,14 @@ def shorts_package(product, lines):
         # An opening written for this product's buyer brings its own short title.
         if titled_product(BUYER_TITLES.get(hook)) == name.casefold():
             title = BUYER_TITLES[hook]
+        elif product.get("title_text"):
+            title = product["title_text"]       # written with the opening, and checked with it
     disclosure = "I earn a commission through this link. " if product["affiliate"] else ""
     description = f"{disclosure}{name} — {product['feature'].rstrip('.')}.\n{lines[-1]}\n{offer(product)}{product['destination']}"
+    from backend import hook_check
+    checks = {"opening": hook_check.hook_score(lines[0]), "title": hook_check.title_check(title, cover)["score"]}
     return {"format": "Product Reel", "title": title, "cover_text": cover, "hook": lines[0],
-            "narration": lines, "description": description}
+            "narration": lines, "description": description, "checks": checks}
 
 
 def posts(product, lines):
