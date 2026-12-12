@@ -16,9 +16,9 @@ HOLIDAY = {
     "prompt": "Something that makes me smile is…", "affiliate": True,
 }
 HOLIDAY_HOOKS = [
-    ("Who makes you smile before they even say hello?", "Write their name here."),
-    ("What would you write after these words?", "Something that makes me smile is…"),
-    ("Which Christmas memory would you put on paper?", "Start with someone who makes you smile."),
+    ("Before you buy another candle, who makes you smile before they even say hello?", "Write their name here."),
+    ("You never tell them why they matter. What if this Christmas you finally wrote it down?", "Something that makes me smile is…"),
+    ("Before you wrap another gift card, which Christmas memory would you put on paper for them?", "Start with someone who makes you smile."),
 ]
 # Each opening pairs the spoken hook with a title angle and a cover cue. The first
 # three keep their original order so earlier campaigns still resolve.
