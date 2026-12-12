@@ -159,6 +159,14 @@ def opening_name(product_key, opening):
     from backend.campaigns import HOLIDAY_HOOKS, PRODUCT_OPENINGS
     if product_key == "holiday":
         return HOLIDAY_HOOKS[opening][0] if 0 <= opening < len(HOLIDAY_HOOKS) else "Opening %d" % (opening + 1)
+    try:        # a product with openings written for its buyer says those, not the general ones
+        from backend import autopilot
+        from backend.campaigns import own_hooks
+        own = own_hooks({"name": autopilot.product_names().get(product_key, "")})
+        if own and opening >= 0:
+            return own[opening % len(own)]
+    except Exception:
+        pass
     return PRODUCT_OPENINGS[opening][0].replace("{name}", "…") if 0 <= opening < len(PRODUCT_OPENINGS) else "Opening %d" % (opening + 1)
 
 

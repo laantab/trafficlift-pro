@@ -3,7 +3,8 @@
 Three numbers, each made without typing anything in:
 
 * Clicks. Every channel (X, Pinterest, the blog, the videos) gets its own short link, /go/<code>.
-  The link counts the visit here and sends the visitor on to the store page. It can only ever
+  The link counts the visit here and sends the visitor on to the store page. A visitor is counted
+  once a day for each link, and programs that only check or preview a link are not counted. It can only ever
   send people to the store page saved for it.
 * Sales. The Payhip store tells this server about each paid or refunded order through one private
   address. Only the order number, the product, the amount and the day are kept: never the buyer.
@@ -30,11 +31,12 @@ from backend import photo_video_api as studio
 router = APIRouter()
 log = logging.getLogger(__name__)
 CHANNELS = (("x", "X"), ("pinterest", "Pinterest"), ("blog", "Blog"), ("video", "Videos (YouTube and Facebook)"),
-            ("other", "Anywhere else"))
+            ("tips", "Tip videos"), ("other", "Anywhere else"))
 # Programs that open a link to draw its preview card, or to index it, are not people clicking.
 NOT_A_PERSON = re.compile(r"bot|crawl|spider|preview|facebookexternalhit|slurp|pinterest/|whatsapp|telegram|discord|"
                           r"slack|embedly|curl|wget|python-|headless|monitor|scan|fetch|safety|go-http-client|axios|node-fetch|"
-                         r"ahrefs|semrush|bitly|lighthouse", re.I)
+                         r"ahrefs|semrush|bitly|lighthouse|meta-external|facebookcatalog|google-|googleother|apis-google|bingpreview|yandex|"
+                         r"okhttp|java/|libwww|httpclient|http_request|dataprovider|linkcheck|validator|proxy", re.I)
 # Amazon Associates links stay exactly as Amazon made them: Amazon's rules do not allow hiding them behind
 # another address, and losing the Associates account would cost more than the click count is worth.
 AMAZON = re.compile(r"(^|\.)(amazon\.[a-z.]+|amzn\.to|amzn\.com|link\.amazon|a\.co)$", re.I)
@@ -50,7 +52,28 @@ def database():
     db.execute("CREATE TABLE IF NOT EXISTS product_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
     # Products whose links cannot be counted here (Amazon Associates links). They still get a row.
     db.execute("CREATE TABLE IF NOT EXISTS direct_products (store TEXT PRIMARY KEY, name TEXT NOT NULL)")
+    # One row per visitor, link and day, so the same visitor is counted once a day. Only a keyed
+    # fingerprint is kept, never the address itself, and rows from earlier days are removed.
+    db.execute("CREATE TABLE IF NOT EXISTS link_visitors (code TEXT NOT NULL, day TEXT NOT NULL, who TEXT NOT NULL, PRIMARY KEY(code, day, who))")
     return db
+
+
+def a_person(request):
+    """True when the visit looks like a person in a browser, not a program checking or previewing the link.
+
+    Browsers always say which languages the reader prefers; link checkers and preview makers rarely do."""
+    agent = request.headers.get("user-agent", "")
+    return bool(request.method == "GET" and agent and not NOT_A_PERSON.search(agent)
+                and request.headers.get("accept-language", "").strip())
+
+
+def first_visit_today(db, code, request, day):
+    """Note this visitor for this link today. False when they were already counted today."""
+    where = request.client.host if request.client else ""
+    who = hmac.new(hook_token(db).encode(), ("%s|%s|%s|%s" % (day, code, where, request.headers.get("user-agent", ""))).encode(),
+                   hashlib.sha256).hexdigest()[:32]
+    db.execute("DELETE FROM link_visitors WHERE day<?", (day,))
+    return db.execute("INSERT OR IGNORE INTO link_visitors VALUES (?,?,?)", (code, day, who)).rowcount == 1
 
 
 def site():
@@ -196,10 +219,10 @@ def go(code: str, request: Request):
         row = db.execute("SELECT store FROM tracked_links WHERE code=?", (code.lower(),)).fetchone()
         if not row:
             raise HTTPException(404, "That link is not in use.")
-        agent = request.headers.get("user-agent", "")
-        if request.method == "GET" and agent and not NOT_A_PERSON.search(agent):
+        day = datetime.date.today().isoformat()
+        if a_person(request) and first_visit_today(db, code.lower(), request, day):
             db.execute("""INSERT INTO link_clicks VALUES (?,?,1)
-                          ON CONFLICT(code, day) DO UPDATE SET clicks=clicks+1""", (code.lower(), datetime.date.today().isoformat()))
+                          ON CONFLICT(code, day) DO UPDATE SET clicks=clicks+1""", (code.lower(), day))
     return RedirectResponse(row["store"], status_code=302, headers={"Cache-Control": "no-store", "X-Robots-Tag": "noindex"})
 
 

@@ -198,6 +198,7 @@ def test_stock_scripts_pass_every_check_and_make_no_personal_claims():
         assert len(item["searches"]) == 4 and all(item["searches"])
         for text in lines + [item["caption"]]:
             claim = re.sub(r"Tell me|If you use my link, I earn a commission\.", "", text)
+            claim = claim.replace(growth.PRODUCT_OF.get(day, "\0"), "")      # a product's own title is not a personal claim
             assert not re.search(r"\b(?:I|I'm|I'll|I'd|my|me|mine)\b", claim), (day, text)
         product = {"name": growth.ACCOUNT, "destination": growth.PROFILE, "feature": item["topic"],
                    "prompt": "", "affiliate": False}

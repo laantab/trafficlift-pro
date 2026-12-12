@@ -112,7 +112,7 @@ def save(payload: Auto, request: Request):
 
 
 class Day(BaseModel):
-    day: int = Field(ge=1, le=growth.DAYS)
+    day: int = Field(ge=1, le=growth.LAST_DAY)
 
 
 @router.post("/api/v1/growth/facebook/post")

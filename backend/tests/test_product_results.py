@@ -6,7 +6,7 @@ import trafficlift_pro as server
 from backend import growth_api, product_results
 
 STORE = "https://payhip.com/b/abcde"
-PERSON = {"User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Safari/604.1"}
+PERSON = {"User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Safari/604.1", "Accept-Language": "en-US,en;q=0.9"}
 
 
 @pytest.fixture
@@ -43,8 +43,20 @@ def test_each_channel_gets_one_link_that_counts_people_and_only_goes_to_the_stor
     visitor.get("/go/bedtime-without-battles-pinterest", headers=PERSON, follow_redirects=False)
     assert visitor.get("/go/somewhere-else", headers=PERSON, follow_redirects=False).status_code == 404
     product = owner.get("/api/v1/product-results").json()["products"][0]
-    assert product["clicks"] == 3 and product["week"] == 3                                         # the preview robot is not counted
-    assert {c["channel"]: c["clicks"] for c in product["channels"]}["X"] == 2
+    assert product["clicks"] == 2 and product["week"] == 2                 # the preview robot and the repeat visit are not counted
+    assert {c["channel"]: c["clicks"] for c in product["channels"]}["X"] == 1
+
+
+def test_a_second_person_counts_and_a_link_checker_without_a_language_does_not(owner):
+    visitor = TestClient(server.app)
+    other = dict(PERSON, **{"User-Agent": "Mozilla/5.0 (Linux; Android 14) Chrome/131.0 Mobile Safari/537.36"})
+    for headers in (PERSON, other, other, {"User-Agent": PERSON["User-Agent"]},
+                    dict(PERSON, **{"User-Agent": "meta-externalagent/1.1"})):
+        assert visitor.get("/go/bedtime-without-battles-x", headers=headers, follow_redirects=False).status_code == 302
+    assert owner.get("/api/v1/product-results").json()["products"][0]["clicks"] == 2
+    with product_results.database() as db:
+        kept = [row["who"] for row in db.execute("SELECT who FROM link_visitors")]
+    assert len(kept) == 2 and all("testclient" not in who and len(who) == 32 for who in kept)       # no address is kept
 
 
 def test_store_orders_become_sales_without_keeping_the_buyer(owner):
@@ -85,7 +97,7 @@ def test_every_saved_product_gets_counted_links_but_amazon_associates_links_stay
         ("Slippers", "https://link.amazon/B00abc", True),
         ("My Book", "https://www.amazon.com/dp/B0HPQFZJQD", False)])
     names = {p["name"]: p for p in owner.get("/api/v1/product-results").json()["products"]}
-    assert names["Comic Book Creator"]["clicks"] == 0 and len(names["Comic Book Creator"]["channels"]) == 5
+    assert names["Comic Book Creator"]["clicks"] == 0 and len(names["Comic Book Creator"]["channels"]) == 6
     assert names["My Book"]["clicks"] == 0                                              # his own book, not an Associates link
     assert names["Slippers"]["clicks"] is None and "Amazon" in names["Slippers"]["clicks_note"]
     assert product_results.counted_link("https://link.amazon/B00abc", "Slippers", "video", True) == "https://link.amazon/B00abc"

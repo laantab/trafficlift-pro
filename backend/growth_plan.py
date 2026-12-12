@@ -1,6 +1,7 @@
 """30-day organic TikTok growth plan: ideas, scripts, checks and result advice.
 
-Everything here is plain data and pure functions. Nothing calls a paid service,
+Everything here is plain data and pure functions, except that a tip about one of the
+owner's own products looks up that product's saved link. Nothing calls a paid service,
 posts anywhere or contacts TikTok. The owner films or renders, reviews, and
 posts each video personally.
 """
@@ -32,7 +33,27 @@ DISCLOSURE = "As an Amazon Associate I earn from qualifying purchases."
 
 def link_note(day):
     """The day's product link with its disclosure, or an empty string."""
+    if day in PRODUCT_OF:
+        link, amazon = product_link(day)
+        return "\n\n" + link + ("\n" + DISCLOSURE if amazon else "")
     return "\n\n" + LINKS[day] + "\n" + DISCLOSURE if day in LINKS else ""
+
+
+def product_link(day):
+    """(link, is it an Amazon Associates link) for a tip about one of the owner's own products.
+
+    The link is the product's counted link for tip videos, so the Analytics page shows what the
+    tips send to the store. A product that is not saved here links to the shop page instead."""
+    name = PRODUCT_OF[day]
+    try:
+        from backend import product_results
+        for saved, store, affiliate in product_results.catalog():
+            if saved.strip().casefold() == name.casefold():
+                link = product_results.counted_link(store, saved, "tips", affiliate)
+                return link, "/go/" not in link and not product_results.countable(link, affiliate)
+    except Exception:
+        pass
+    return SHOP_URL, False
 
 CATEGORIES = {
     "gadgets": "Amazing gadgets and product discoveries",
@@ -40,6 +61,8 @@ CATEGORIES = {
     "health": "Healthy lifestyle tips",
     "money": "Money-saving ideas",
     "books": "Books and personal development",
+    "family": "Parenting and family tips",
+    "gifts": "Gift ideas",
 }
 
 FORMATS = {
@@ -267,6 +290,132 @@ _PLAN = [
   "After 30 days of testing, the three finds I still use.", ["#productfinds", "#gadgets", "#kitchengadgets", "#honestreview"]),
 ]
 
+# Tips that lead to one of the owner's own products. Each gives a tip that is useful by itself,
+# names the product once, and carries that product's link under the caption. They are numbered
+# after the 30-day plan and are not part of its content mix. Same shape as _PLAN.
+_PRODUCT_TIPS = [
+ (31, "family", "quick_tip", "Let your 9-year-old pick the book",
+  "If your nine-year-old stopped reading for fun, try this.", "Stopped reading?", ["book", "pick"],
+  [("If your nine-year-old stopped reading for fun, try this.", "A child looking bored with a book.", "Stopped reading?"),
+   ("Let them pick the book, even if it is a comic or a joke book.", "A child choosing a book from a shelf.", "Let them pick"),
+   ("Choice is the point. The guide Raising a Reader at 9 has a tracker to keep it going.", "A child reading a comic on the couch.", "Raising a Reader at 9"),
+   ("Save this for the next library trip, and follow 4your Good Health for more family tips.", "A family at the library.", "Save for library day")],
+  "Stopped reading for fun at 9? Let them pick the book. More in the guide Raising a Reader at 9.",
+  ["#parentingtips", "#readingtips", "#kidsbooks", "#raisingreaders"]),
+ (32, "gifts", "discovery", "A gift for the person who has everything",
+  "What do you give the person who already has everything?", "Has everything?", ["born", "gift"],
+  [("What do you give the person who already has everything?", "Someone wrapping a present.", "Has everything?"),
+   ("Give them a story about themselves. Start with the day they were born.", "An older relative at a birthday.", "The day they were born"),
+   ("What Happened on the Day I Was Born is a vintage-style newspaper you print at home.", "An old newspaper on a table.", "Print it at home"),
+   ("Tell me who you would make one for, and follow 4your Good Health for more gift ideas.", "A family opening a gift.", "Who would you make one for?")],
+  "A gift for the person who has everything: a vintage-style newspaper about the day they were born. Print it at home.",
+  ["#giftideas", "#birthdaygift", "#christmasgift", "#keepsake"]),
+ (33, "family", "quick_tip", "When the group chat turns on your kid",
+  "Your kid just got roasted in the group chat. Now what?", "Group chat trouble?", ["chat", "screenshots"],
+  [("Your kid just got roasted in the group chat. Now what?", "A teenager looking upset at a phone.", "Group chat trouble?"),
+   ("First, do not reply for them. Take screenshots with the names and dates showing.", "A parent and teenager talking.", "Screenshots first"),
+   ("Then ask what they want to happen next. The book Parenting in a Digital Age walks through it.", "A phone screen with messages.", "Parenting in a Digital Age"),
+   ("Save this in case you need it, and follow 4your Good Health for more family tips.", "A parent comforting a teenager.", "Save this one")],
+  "Group chat turned on your kid? Do not reply for them. Screenshots first. More in the book Parenting in a Digital Age.",
+  ["#parentingteens", "#onlinesafety", "#groupchat", "#parentingtips"]),
+ (34, "family", "quick_tip", "The same three steps every bedtime",
+  "Bedtime taking an hour at your house?", "Long bedtime?", ["bedtime", "story"],
+  [("Bedtime taking an hour at your house?", "A child wide awake at bedtime.", "Long bedtime?"),
+   ("Try the same three steps every night. Bath, pajamas, then one story.", "A child in pajamas brushing teeth.", "Bath. Pajamas. Story."),
+   ("Knowing what comes next helps. One story to try is the picture book Maya and the Missing Moon.", "A parent reading a bedtime story.", "Maya and the Missing Moon"),
+   ("Save this for tonight, and follow 4your Good Health for more family tips.", "A child asleep.", "Save for tonight")],
+  "Long bedtimes? Same three steps every night: bath, pajamas, one story. Try the picture book Maya and the Missing Moon.",
+  ["#bedtimeroutine", "#bedtimestory", "#picturebooks", "#parentingtips"]),
+ (35, "gifts", "discovery", "Make the child the hero of the gift",
+  "Skip one toy this year. Try this instead.", "Skip one toy", ["gift", "hero"],
+  [("Skip one toy this year. Try this instead.", "A pile of toys.", "Skip one toy"),
+   ("Give a gift with the child in it, not just for them.", "A child opening a gift.", "A gift with them in it"),
+   ("Comic Book Creator turns their photo into a superhero comic you print at home.", "A child in a superhero costume.", "Comic Book Creator"),
+   ("Tell me which kid you would make the hero, and follow 4your Good Health for more gift ideas.", "A child reading a comic book.", "Who is your hero?")],
+  "Skip one toy this year. Comic Book Creator turns a child's photo into a superhero comic you print at home.",
+  ["#giftideas", "#kidsgifts", "#comicbook", "#christmasgift"]),
+ (36, "family", "quick_tip", "Nine is not too old to be read to",
+  "Think nine is too old to be read to? It is not.", "Too old to be read to?", ["read", "aloud"],
+  [("Think nine is too old to be read to? It is not.", "A parent and child with a book.", "Too old to be read to?"),
+   ("Read aloud for ten minutes at bedtime, a book a little above their level.", "A parent reading to a child in bed.", "Ten minutes aloud"),
+   ("They hear the hard words first. Raising a Reader at 9 is a guide with more steps like this.", "A child listening to a story.", "Raising a Reader at 9"),
+   ("Share this with a parent who needs it, and follow 4your Good Health.", "A parent and child reading together.", "Share with a parent")],
+  "Nine is not too old to be read to. Ten minutes aloud at bedtime. More in the guide Raising a Reader at 9.",
+  ["#parentingtips", "#readaloud", "#bedtimereading", "#raisingreaders"]),
+ (37, "gifts", "discovery", "A gift with no shipping to wait for",
+  "Ordering late and worried the gift will not arrive in time?", "Running late?", ["gift", "print"],
+  [("Ordering late and worried the gift will not arrive in time?", "A calendar close to the holiday.", "Running late?"),
+   ("Pick a gift you can print at home, with no shipping to wait for.", "A home printer printing a page.", "No shipping"),
+   ("What Happened on the Day I Was Born is a vintage-style newspaper about the day they arrived.", "Someone reading an old newspaper.", "The day they were born"),
+   ("Save this for the next birthday, and follow 4your Good Health for more gift ideas.", "A birthday surprise.", "Save for later")],
+  "Running late on a gift? Print one at home: a vintage-style newspaper about the day they were born.",
+  ["#lastminutegift", "#giftideas", "#printable", "#birthdaygift"]),
+ (38, "family", "quick_tip", "One charging spot for every phone",
+  "Where does your teenager's phone sleep at night?", "Phone at night?", ["phone", "charging"],
+  [("Where does your teenager's phone sleep at night?", "A teenager on a phone in bed.", "Phone at night?"),
+   ("Try one charging spot in the kitchen for every phone, yours included.", "Phones charging on a kitchen counter.", "One charging spot"),
+   ("Same rule for everyone feels fair. The book Parenting in a Digital Age is about raising teens around screens.", "A family at home in the evening.", "Parenting in a Digital Age"),
+   ("Tell me your house phone rule, and follow 4your Good Health for more family tips.", "A parent and teenager talking.", "Your house rule?")],
+  "Where does your teen's phone sleep? Try one charging spot in the kitchen for everyone. More in Parenting in a Digital Age.",
+  ["#parentingteens", "#screentime", "#familyrules", "#parentingtips"]),
+ (39, "family", "quick_tip", "Let your child turn the pages",
+  "Does your little one wiggle away at story time?", "Wiggly at story time?", ["pages", "story"],
+  [("Does your little one wiggle away at story time?", "A restless small child.", "Wiggly at story time?"),
+   ("Hand them the job. Let them turn the pages and point to the pictures.", "A child turning the pages of a book.", "Their job: the pages"),
+   ("Ask what they think happens next. The picture book Maya and the Missing Moon is made for ages three to seven.", "A child pointing at a picture book.", "Maya and the Missing Moon"),
+   ("Share this with a tired parent, and follow 4your Good Health for more family tips.", "A parent and child reading together.", "Share with a parent")],
+  "Wiggly at story time? Let them turn the pages. The picture book Maya and the Missing Moon is for ages 3 to 7.",
+  ["#storytime", "#picturebooks", "#readaloud", "#parentingtips"]),
+ (40, "gifts", "discovery", "A gift for grandkids who live far away",
+  "Grandkids live far away and shipping is too late?", "Too late to ship?", ["gift", "comic"],
+  [("Grandkids live far away and shipping is too late?", "A grandparent on a video call.", "Too late to ship?"),
+   ("Make a gift online that prints at home. No box, no shipping.", "A home printer printing a page.", "Prints at home"),
+   ("Comic Book Creator makes a superhero comic from the child's photo.", "A child in a superhero cape.", "Comic Book Creator"),
+   ("Share this with a grandparent, and follow 4your Good Health for more gift ideas.", "A happy child reading.", "Share with a grandparent")],
+  "Too late to ship? Comic Book Creator makes a superhero comic from a child's photo that prints at home.",
+  ["#grandparents", "#giftideas", "#comicbook", "#lastminutegift"]),
+ (41, "family", "quick_tip", "A reading spot with no screens",
+  "Is the tablet winning over books at your house?", "Tablet winning?", ["reading", "spot"],
+  [("Is the tablet winning over books at your house?", "A child on a tablet.", "Tablet winning?"),
+   ("Make one small reading spot. A lamp, a pillow, a few books, and no screens there.", "A cozy reading corner.", "One reading spot"),
+   ("The guide Raising a Reader at 9 has checklists and a reading tracker.", "A child reading under a lamp.", "Raising a Reader at 9"),
+   ("Save this idea, and follow 4your Good Health for more family tips.", "A shelf of children's books.", "Save this idea")],
+  "Tablet winning over books? Set up one small reading spot with no screens. More in Raising a Reader at 9.",
+  ["#parentingtips", "#readingcorner", "#screentime", "#raisingreaders"]),
+ (42, "gifts", "story", "One question to ask a grandparent",
+  "Ask your grandparent one question this Christmas.", "One question", ["born", "grandparent"],
+  [("Ask your grandparent one question this Christmas.", "A grandparent talking with a grandchild.", "One question"),
+   ("What was the world like the day you were born? Then just listen.", "Old family photos.", "Then listen"),
+   ("To start the talk, print them What Happened on the Day I Was Born, a vintage-style newspaper.", "An older person reading a newspaper.", "A newspaper of their day"),
+   ("Share this with your family, and follow 4your Good Health for more gift ideas.", "A family together at Christmas.", "Share with family")],
+  "One question for a grandparent this Christmas: what was the world like the day you were born?",
+  ["#grandparents", "#familystories", "#giftideas", "#christmasgift"]),
+]
+# The saved product each of those tips leads to, by the name it is saved under.
+PRODUCT_OF = {31: "Raising a Reader at 9", 36: "Raising a Reader at 9", 41: "Raising a Reader at 9",
+              32: "What Happened on the Day I Was Born", 37: "What Happened on the Day I Was Born",
+              42: "What Happened on the Day I Was Born",
+              33: "Parenting in a Digital Age", 38: "Parenting in a Digital Age",
+              34: "Maya and the Missing Moon", 39: "Maya and the Missing Moon",
+              35: "Comic Book Creator", 40: "Comic Book Creator"}
+LAST_DAY = max(row[0] for row in _PLAN + _PRODUCT_TIPS)
+# Tips the scoreboard makes before any other, in this order. Empty means results alone decide.
+FIRST = tuple(row[0] for row in _PRODUCT_TIPS)
+_PRODUCT_SEARCHES = {
+    31: ["child bored with book", "child choosing book library", "kid reading comic book", "family library books"],
+    32: ["wrapping gift", "grandfather birthday", "old newspaper", "family opening gift"],
+    33: ["teenager upset phone", "parent talking to teenager", "smartphone messages", "mother comforting teenager"],
+    34: ["child bedtime", "child pajamas brushing teeth", "parent reading bedtime story", "child sleeping"],
+    35: ["pile of toys", "child opening gift", "child superhero costume", "kid reading comic book"],
+    36: ["parent child book", "father reading to son bedtime", "child listening story bed", "mother and child reading"],
+    37: ["calendar december", "printer printing", "reading old newspaper", "birthday surprise"],
+    38: ["teenager phone in bed", "phone charging", "family at home evening", "parent and teenager talking"],
+    39: ["restless toddler", "child turning book pages", "child picture book", "parent and child reading together"],
+    40: ["grandmother video call", "printer printing", "child superhero cape", "happy child reading"],
+    41: ["child using tablet", "cozy reading corner", "child reading book lamp", "kids bookshelf"],
+    42: ["grandfather talking grandchild", "old family photos", "senior reading newspaper", "family christmas"],
+}
+
 _RISKY = re.compile(
     r"\b(?:cures?|heals?|detox\w*|miracle|clinically proven|doctor[- ]recommended|guaranteed?|"
     r"burns? (?:belly )?fat|melts? fat|boosts? (?:your )?immun\w*|prevents? (?:disease|cancer|diabetes)|"
@@ -475,6 +624,11 @@ _STOCK = {
 }
 
 
+# Product tips never claim a personal trial, so their stock-footage script is the script itself.
+_STOCK.update({row[0]: (row[5], [scene[0] for scene in row[7]], _PRODUCT_SEARCHES[row[0]], row[8])
+               for row in _PRODUCT_TIPS})
+
+
 def stock_entry(day):
     """The day's entry rewritten for stock footage, or None for the owner's own books."""
     if day not in _STOCK:
@@ -486,7 +640,7 @@ def stock_entry(day):
 
 
 def entry(day):
-    for row in _PLAN:
+    for row in _PLAN + _PRODUCT_TIPS:
         if row[0] == day:
             d, category, fmt, topic, hook, cover, keywords, scenes, caption, tags = row
             return {"day": d, "category": category, "category_name": CATEGORIES[category],
@@ -499,6 +653,11 @@ def entry(day):
 
 def plan():
     return [entry(row[0]) for row in _PLAN]
+
+
+def product_tips():
+    """The tips that lead to the owner's own products, each with the product's name."""
+    return [{**entry(row[0]), "product": PRODUCT_OF[row[0]]} for row in _PRODUCT_TIPS]
 
 
 def review(item, lines=None):

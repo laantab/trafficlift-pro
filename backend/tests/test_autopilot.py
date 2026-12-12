@@ -83,7 +83,16 @@ def test_openings_fit_the_editor_and_ai_hooks_are_screened(monkeypatch):
         lines = campaigns.plan(product, index)
         campaign_editor.check_copy(product, lines, campaigns.posts(product, lines))
         short = campaigns.shorts_package(product, lines)
-        assert len(short["title"]) <= 60 and 1 <= len(short["cover_text"].split()) <= 4
+        # YouTube allows 100 characters. The title leads with the spoken opening and still names the product.
+        assert len(short["title"]) <= 100 and 1 <= len(short["cover_text"].split()) <= 4
+        assert short["title"].startswith(lines[0]) and product["name"] in short["title"]
+    openings = {campaigns.plan(product, index)[0] for index in range(len(campaigns.PRODUCT_HOOKS))}
+    assert len(openings) == len(campaigns.PRODUCT_HOOKS) and not any("Comic Book Creator" in hook for hook in openings)
+    plain = {**product, "name": "Orbit Lamp"}              # a product with no openings of its own keeps the general ones
+    assert campaigns.plan(plain, 3)[0] == "Most people have never seen Orbit Lamp like this."
+    assert campaigns.shorts_package(plain, campaigns.plan(plain, 3))["title"] == "Most people have never seen Orbit Lamp like this."
+    for name, written in campaigns.BUYER_OPENINGS.items():
+        assert len(written) == len(campaigns.PRODUCT_HOOKS) == len({hook for hook, _ in written})
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     assert viral_hooks.write(product) is None
     monkeypatch.setenv("OPENAI_API_KEY", "test")

@@ -179,7 +179,7 @@ function gate(){const ok=[...document.querySelectorAll('.rv')].every(b=>b.checke
 document.querySelectorAll('.rv').forEach(b=>b.onchange=gate);
 function render(data){
  state=data;el('app').hidden=false;el('unlock').hidden=true;
- el('who').textContent=data.account+' ('+data.handle+') · Day '+data.day+' of '+data.days;
+ el('who').textContent=data.account+' ('+data.handle+')'+(data.day>data.days?' · Today: a tip for one of your products':' · Day '+data.day+' of '+data.days);
  const a=data.advice,gained=Math.max(0,a.followers-data.start_followers),need=data.goal-data.start_followers;
  el('progressText').textContent=a.followers.toLocaleString()+' followers · goal '+data.goal.toLocaleString();
  el('progressBar').style.width=Math.min(100,Math.round(gained*100/need))+'%';
@@ -241,7 +241,7 @@ el('makeStock').onclick=async()=>{
  el('makeStock').disabled=true;el('review').hidden=true;document.querySelectorAll('.rv').forEach(b=>b.checked=false);gate();
  try{const id=crypto.randomUUID();stockJob=id.replaceAll('-','');
   const job=await send('/api/v1/growth/stock-videos',{day:current,lines:lines(),request_id:id});stockJob=job.id;await watch(job.id)}
- catch(e){el('stockStatus').textContent=e.message}finally{const p=state.plan[current-1];el('makeStock').disabled=!p.stock||!state.stock_ready}
+ catch(e){el('stockStatus').textContent=e.message}finally{const p=item();el('makeStock').disabled=!p.stock||!state.stock_ready}
 };
 el('make').onclick=async()=>{
  const files=[...el('photos').files].slice(0,4);if(!files.length){el('makeStatus').textContent='Add at least one photo first.';return}

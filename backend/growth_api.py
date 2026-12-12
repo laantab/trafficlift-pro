@@ -88,7 +88,7 @@ class Settings(BaseModel):
 
 
 class Check(BaseModel):
-    day: int = Field(ge=1, le=growth.DAYS)
+    day: int = Field(ge=1, le=growth.LAST_DAY)
     lines: list[str] = Field(min_length=4, max_length=4)
 
 
@@ -115,7 +115,7 @@ class CustomVideo(BaseModel):
 
 class Post(BaseModel):
     posted: datetime.date
-    day: Optional[int] = Field(default=None, ge=1, le=growth.DAYS)
+    day: Optional[int] = Field(default=None, ge=1, le=growth.LAST_DAY)
     topic: str = Field(min_length=2, max_length=120)
     category: Optional[str] = None
     format: Optional[str] = None
@@ -153,7 +153,10 @@ def overview(db):
     made = {row["day"]: row["id"] for row in
             db.execute("SELECT day,id FROM videos WHERE status='ready' ORDER BY made")}
     plan = []
-    for item in growth.plan():
+    days = growth.plan()
+    if day not in {item["day"] for item in days}:
+        days.append(growth.entry(day))        # today's video is a tip for one of his own products
+    for item in days:
         # Days with a stock-footage script show that script: nobody films the item.
         stock = growth.stock_entry(item["day"])
         item = {key: value for key, value in (stock or item).items() if key != "searches"}

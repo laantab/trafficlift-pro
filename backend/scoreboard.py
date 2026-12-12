@@ -78,13 +78,18 @@ def ranked(db, taken=()):
     overall = sum(count * average for count, average in results.values()) / measured if measured else 0.0
     dropped = {row[0][5:] for row in db.execute("SELECT key FROM proposals WHERE answer='yes' AND key LIKE 'drop-%'")}
     rows = []
-    for item in growth.plan():
+    first = {day: place for place, day in enumerate(growth.FIRST)}
+    for item in growth.plan() + growth.product_tips():
         day = item["day"]
         if day in used or day not in growth._STOCK or item["category"] in dropped:
             continue
+        if day in growth.PRODUCT_OF and day not in first:
+            continue        # a product tip is only made while it is on the list of tips to make first
         count, average = results.get(item["category"], (0, overall))
         name = growth.CATEGORIES[item["category"]]
-        if not measured:
+        if day in first:
+            reason = "A tip that leads to %s, one of your own products. These go out first." % item["product"]
+        elif not measured:
             reason = "Next in the plan. No view counts yet."
         elif count:
             reason = "%s average %s views a video so far." % (name, format(round(average), ","))
@@ -92,7 +97,7 @@ def ranked(db, taken=()):
             reason = "%s has no videos yet, so it gets a fair first try." % name
         rows.append({"day": day, "topic": item["topic"], "category": item["category"], "category_name": name,
                      "score": average, "tested": count, "reason": reason})
-    rows.sort(key=lambda row: (-row["score"], row["day"]))
+    rows.sort(key=lambda row: (first.get(row["day"], len(first)), -row["score"], row["day"]))
     return rows
 
 
@@ -100,6 +105,8 @@ def choose(db, picks_so_far, taken=()):
     rows = ranked(db, taken)
     if not rows:
         return None
+    if rows[0]["day"] in growth.FIRST:
+        return rows[0]
     if picks_so_far and picks_so_far % TEST_EVERY == 0:
         least = min(rows, key=lambda row: (row["tested"], -row["score"], row["day"]))
         if least["tested"] < rows[0]["tested"]:

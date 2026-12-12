@@ -36,6 +36,49 @@ PRODUCT_OPENINGS = [
     ("This is what {name} looks like up close.", "Up close", "Up close"),
 ]
 PRODUCT_HOOKS = [hook for hook, _, _ in PRODUCT_OPENINGS]
+# Openings written for the buyer of one saved product, by its name in lower case. They open on the
+# buyer's own question, the way the tip videos do, instead of on the product's name. There is one
+# for each numbered opening above, so every numbered opening is still a different video.
+# Each is (spoken hook, cover cue).
+BUYER_OPENINGS = {
+    "what happened on the day i was born": [
+        ("What do you give the person who already has everything?", "Has everything?"),
+        ("What was the world doing the day you were born?", "The day you were born"),
+        ("Still need a gift for Grandpa?", "Gift for Grandpa?"),
+        ("Who do you know with a big birthday coming up?", "Big birthday?"),
+        ("A gift you print at home. No shipping to wait for.", "No shipping"),
+        ("What was happening the day your mom was born?", "For Mom"),
+        ("Looking for a gift that is about them, not just for them?", "About them"),
+        ("Tired of giving gift cards?", "Not a gift card"),
+        ("Someone turning fifty, sixty or seventy this year?", "Milestone birthday?"),
+        ("Running late on a gift?", "Running late?"),
+        ("Who do you know that would love What Happened on the Day I Was Born?", "Tag someone"),
+        ("What would the front page say the day you were born?", "Your front page"),
+    ],
+    "comic book creator": [
+        ("What if your kid was the hero of the comic book?", "Your kid, the hero"),
+        ("Skip one toy this year. Make them the hero instead.", "Skip one toy"),
+        ("Which kid in your family would love to be a superhero?", "Tag someone"),
+        ("A gift with their own face in the story.", "Their face inside"),
+        ("Still need a gift for a grandchild?", "For a grandchild?"),
+        ("Too late to ship a gift? This one prints at home.", "Prints at home"),
+        ("Does your kid already have every toy?", "Has every toy?"),
+        ("What superhero would your child be?", "Which hero?"),
+        ("Looking for a gift you cannot find in a store?", "Not in stores"),
+        ("Your child's photo, turned into a superhero comic.", "From one photo"),
+        ("Got a comic book fan in the family?", "Comic fan?"),
+        ("A birthday coming up for a kid who loves heroes?", "Hero birthday?"),
+    ],
+}
+
+
+def buyer_openings(product):
+    return BUYER_OPENINGS.get(str(product.get("name", "")).strip().casefold(), [])
+
+
+def own_hooks(product):
+    """The spoken openings this product brings: the ones saved with it, or the ones written for its buyer."""
+    return product.get("hooks") or [hook for hook, _ in buyer_openings(product)]
 
 
 def plan(product, index, holiday=False):
@@ -46,7 +89,7 @@ def plan(product, index, holiday=False):
         ending = "Give someone a place for their memories. Find A Season for Everyone on Amazon."
     else:
         # A product may bring its own openings, written for its buyer; they take turns.
-        own = product.get("hooks") or []
+        own = own_hooks(product)
         hook = own[index % len(own)] if own else PRODUCT_HOOKS[index].format(name=name)
         answer = product["feature"]
         middle = product.get("prompt") or "Here's a closer look."
@@ -80,10 +123,18 @@ def shorts_package(product, lines):
         index = next((i for i, hook in enumerate(PRODUCT_HOOKS)
                       if hook.format(name=product["name"]) == lines[0]), 0)
         _, angle, cover = PRODUCT_OPENINGS[index]
-        cover = product.get("cover_text") or cover
+        cover = product.get("cover_text") or dict(buyer_openings(product)).get(lines[0]) or cover
     title = f"{name} | {angle}"
     if len(title) > 60:
         title = name
+    if not holiday:
+        # Lead with the spoken opening, the way the tip videos do: a title that reads as a question gets
+        # watched, one that reads as a label does not. The product's name stays in the title so the
+        # Analytics page can still match the post to its product.
+        hook = lines[0].strip()
+        led = hook if name.casefold() in hook.casefold() else f"{hook} | {name}"
+        if len(led) <= 100:
+            title = led
     disclosure = "I earn a commission through this link. " if product["affiliate"] else ""
     description = f"{disclosure}{name} — {product['feature'].rstrip('.')}.\n{lines[-1]}\n{offer(product)}{product['destination']}"
     return {"format": "Product Reel", "title": title, "cover_text": cover, "hook": lines[0],

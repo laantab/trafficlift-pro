@@ -8,7 +8,7 @@ import trafficlift_pro as server
 from backend import ad_agent, growth_api, product_results, scoreboard
 
 STORE = "https://payhip.com/b/abcde"
-PERSON = {"User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Safari/604.1"}
+PERSON = {"User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Safari/604.1", "Accept-Language": "en-US,en;q=0.9"}
 MONDAY = datetime.datetime(2026, 12, 14, 9, 30, tzinfo=ad_agent.ZONE)
 
 

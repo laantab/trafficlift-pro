@@ -16,6 +16,7 @@ def owner(monkeypatch, tmp_path):
     monkeypatch.setenv("TRAFFICLIFT_FREE_VIDEO", "1")
     monkeypatch.setattr(growth_api.studio, "storage", lambda: tmp_path)
     monkeypatch.setattr(scoreboard, "refresh", lambda force=False: None)
+    monkeypatch.setattr(growth, "FIRST", ())          # results alone decide, unless a test lists tips to make first
     return TestClient(server.app)
 
 
@@ -100,3 +101,29 @@ def test_scoreboard_is_owner_only_on_the_hosted_site(monkeypatch, tmp_path):
     assert client.get("/api/v1/scoreboard").status_code == 401
     assert client.post("/api/v1/scoreboard/signals", json={"source": "amazon", "metric": "clicks", "value": 1}).status_code == 401
     assert client.post("/api/v1/scoreboard/questions/1", json={"answer": "yes"}).status_code == 401
+
+
+def test_tips_for_his_own_products_go_out_first_then_results_decide_again(owner, monkeypatch):
+    monkeypatch.setattr(growth, "FIRST", (31, 32))
+    seed({2: 900, 6: 1100, 1: 100})
+    with closing(growth_youtube.database()) as db, db:
+        assert scoreboard.pick(db, 1, "2026-12-01") == 1            # the first day keeps the plan's order
+        assert [scoreboard.pick(db, 9, "2026-12-%02d" % n) for n in (2, 3)] == [31, 32]
+        assert "Raising a Reader at 9" in db.execute("SELECT text FROM decisions").fetchone()[0]
+        after = scoreboard.pick(db, 9, "2026-12-04")
+        assert growth.entry(after)["category"] == "kitchen"         # no product tip is made once the list is used up
+        assert all(row["day"] <= 30 for row in scoreboard.ranked(db))
+
+
+def test_a_product_tip_carries_that_products_own_link(owner, monkeypatch, tmp_path):
+    from backend import product_results
+    monkeypatch.delenv("RENDER_EXTERNAL_URL", raising=False)
+    monkeypatch.setattr(product_results, "catalog", lambda: [
+        ("Raising a Reader at 9", "https://payhip.com/b/abcde", False),
+        ("Parenting in a Digital Age", "https://www.amazon.com/dp/B000000000?tag=keepitreal039-20", True)])
+    assert growth.link_note(31) == "\n\nhttps://trafficlift-pro.onrender.com/go/raising-a-reader-at-9-tips"
+    assert growth.link_note(33) == "\n\nhttps://www.amazon.com/dp/B000000000?tag=keepitreal039-20\n" + growth.DISCLOSURE
+    assert growth.link_note(35) == "\n\n" + growth.SHOP_URL       # not saved here: the shop page
+    assert growth.link_note(1).endswith(growth.DISCLOSURE)          # the plan's own days are unchanged
+    for item in growth.product_tips():
+        assert item["product"].casefold() in " ".join(scene["say"] for scene in item["scenes"]).casefold()
