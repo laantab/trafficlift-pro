@@ -333,7 +333,7 @@ def test_market_it_drafts_posts_only_for_an_approved_guide_and_posts_nothing(own
     words = saved_words()
     assert campaigns.plan(words, 0)[0] == "Up ten times a night with your toddler?"               # its own openings, in turn
     assert campaigns.plan(words, 1)[0] == "Bedtime turns into a battle?" and campaigns.plan(words, 2)[0] == campaigns.plan(words, 0)[0]
-    assert campaigns.plan(words, 0)[-1] == "Take a look at Bedtime Without Battles through the product link."
+    assert campaigns.plan(words, 0)[-1] == "To get Bedtime Without Battles, tap my name, then the link on my page."
     owner.post(path)                                                                             # asking again keeps its openings
     assert saved_words()["hooks"] == words["hooks"]
     said = pdf_ideas.video_product(guide, link["link"])

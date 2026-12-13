@@ -155,14 +155,15 @@ def plan(product, index, holiday=False):
     if holiday:
         hook, answer = HOLIDAY_HOOKS[index]
         middle = "Color a Christmas scene, then turn to the facing page and make the memory yours."
-        ending = "Give someone a place for their memories. Find A Season for Everyone on Amazon."
+        ending = "To get A Season for Everyone, tap my name, then the link on my page."
     else:
         # A product may bring its own openings, written for its buyer; they take turns.
         own = own_hooks(product)
         hook = own[index % len(own)] if own else PRODUCT_HOOKS[index].format(name=name)
         answer = product["feature"]
         middle = product.get("prompt") or "Here's a closer look."
-        ending = f"Take a look at {name} through the product link."
+        # Links in a Short's description cannot be tapped, so the last line says exactly where the link is.
+        ending = f"To get {name}, tap my name, then the link on my page."
     lines = [hook, answer, middle, ending]
     if product["affiliate"]:
         lines[1] = "I earn a commission through my link. " + lines[1]
