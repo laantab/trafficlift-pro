@@ -5,9 +5,10 @@ from backend.campaigns import HOLIDAY, plan, posts
 
 def test_wrong_store_and_different_post_link_are_held():
     lines=plan(HOLIDAY,0,True)
+    spoken=[*lines[:3],"Find A Season for Everyone on Amazon."]   # a line that names a store must match the link
     with pytest.raises(editor.EditorialHold):
         product=dict(HOLIDAY,destination="https://example.com/store")
-        editor.check_copy(product,lines,posts(product,lines))
+        editor.check_copy(product,spoken,posts(product,spoken))
     drafts=posts(HOLIDAY,lines)
     drafts["linkedin"]+="?wrong"
     with pytest.raises(editor.EditorialHold):
