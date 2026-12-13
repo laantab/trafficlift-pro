@@ -108,7 +108,8 @@ async function generateReport(){
   rows.push(reportRow('Payhip','Store','Order coverage','Payhip order messages','','',d.last_order_message||'','Connection',d.orders_state,'Store records do not establish campaign attribution; check Payhip dashboard'));
   rows.push(reportRow('Amazon','Store','Order coverage','Amazon Associates / KDP','','','','Attributed purchases',null,'Product totals do not establish Amazon sales; import eligible attributed reports separately'));
  }else rows.push(reportRow('All','Product','Products','Saved product results','','','','Product data',null,'Could not read product results; retry or check Owner Studio'));
- reportRows=rows;renderReport(rows,start,end,generated);
+ if(start!==$('reportStart').value||end!==$('reportEnd').value){$('reportStatus').textContent='Dates changed. Generate a new report.';return}
+ reportRows=[reportRow('All','Report','Report metadata','TrafficLift',start,end,generated,'Report generated UTC',generated,'Filter applies to report end dates; product totals are not date-filtered'),...rows];renderReport(rows,start,end,generated);
  $('reportStatus').textContent='Report ready. Missing values are unavailable, not zero. Expand a section or download the CSV.';
  $('downloadReport').disabled=false;
 }
@@ -143,5 +144,5 @@ async function products(){
  else o.append(el('p','Your Payhip store is connected. Sales and refunds count themselves.'+(d.last_order_message?' Last message from Payhip: '+d.last_order_message.slice(0,10)+'.':''),'small'));
  $('productsBox').hidden=false;
 }
-(async()=>{await fetch('/api/v1/owner-device/enter',{method:'POST',credentials:'same-origin'});await products().catch(()=>{});await load();$('reportBox').hidden=false;if(new URLSearchParams(location.search).get('report')==='1')await action($('generateReport'),generateReport)})().catch(e=>message(e.message));
+(async()=>{await fetch('/api/v1/owner-device/enter',{method:'POST',credentials:'same-origin'});await products().catch(()=>{});$('reportBox').hidden=false;try{await load()}catch(e){message(e.message)}if(new URLSearchParams(location.search).get('report')==='1')await action($('generateReport'),generateReport)})().catch(e=>message(e.message));
 </script></html>
