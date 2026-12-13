@@ -2,6 +2,11 @@
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f7f5ef;color:#20352d;font:16px/1.5 system-ui}main{max-width:960px;margin:auto;padding:24px}h1{font:42px Georgia,serif;margin:.5em 0}h2{font:26px Georgia,serif}a{color:#12573d}label{display:block;margin:9px 0}input,select,button{font:inherit;padding:9px;border:1px solid #8eaa98;border-radius:6px;max-width:100%}label input,label select{display:block;width:100%}button{background:#19553c;color:white;cursor:pointer}button:disabled{opacity:.55}details,article{padding:16px;margin:14px 0;background:white;border:1px solid #d4ded4;border-radius:8px}summary{cursor:pointer;font-weight:bold}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px}article p{margin:.5em 0}#msg{font-weight:600} [hidden]{display:none!important}
 .big{display:flex;gap:28px;flex-wrap:wrap;margin:10px 0}.big div{min-width:120px}.big b{display:block;font:34px Georgia,serif}.small{color:#5b6b63;font-size:14px}button.plain{background:white;color:#19553c;padding:4px 10px;margin-left:8px}code{overflow-wrap:anywhere}</style><main><a href="/owner">← Owner Studio</a><h1>Ad Analytics</h1><p id="msg" role="status"></p>
+<section id="reportBox" hidden><article><h2>Generate Analytics Report</h2>
+<p>Read the latest saved measurements without publishing, sending email, or starting a scheduled job. Use Refresh campaign report below to request supported platform updates separately.</p>
+<div class="grid"><label>Report end dates from<input id="reportStart" type="date"></label><label>Through<input id="reportEnd" type="date"></label></div>
+<button id="generateReport" type="button">Generate Analytics Report</button> <button id="downloadReport" type="button" disabled>Download CSV</button>
+<p id="reportStatus" role="status"></p><div id="reportPreview"></div></article></section>
 <section id="productsBox" hidden><h2>Products</h2><p>One row for each thing you sell: how many people saw it, clicked through to the store, and bought. Clicks and sales count themselves.</p><div id="products"></div><div id="orders"></div></section>
 <section id="app" hidden><button id="refresh">Refresh campaign report</button><ul id="coverage"></ul><label>Post or reporting account<select id="subject"></select></label>
 <button id="sync">Sync post statistics</button>
@@ -38,13 +43,91 @@ $('refresh').onclick=()=>action($('refresh'),async()=>{
 $('sync').onclick=()=>action($('sync'),async()=>{const id=$('subject').value;message('Checking the platform…');await req('/'+id+'/sync',{});await load(id);message('Platform counts updated.')});
 const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n};
 function copier(value){const b=el('button','Copy','plain');b.type='button';b.onclick=async()=>{try{await navigator.clipboard.writeText(value);b.textContent='Copied';setTimeout(()=>b.textContent='Copy',1500)}catch(x){message('Copying is blocked in this browser. Select the words and copy them yourself.')}};return b}
+function reportDay(d){return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')}
+const reportNow=new Date(), reportWeek=new Date(reportNow);reportWeek.setDate(reportWeek.getDate()-6);
+$('reportStart').value=reportDay(reportWeek);$('reportEnd').value=reportDay(reportNow);
+let reportRows=[];
+const reportFields={...fields,visitors:'Visitors',pageviews:'Page views'};
+const reportPlatforms=['YouTube','TikTok','Instagram','Facebook','LinkedIn','Amazon','Payhip','Pinterest','Website'];
+function csvCell(value){
+ const s=String(value??'');
+ return '"'+(/^[\s]*[=+\-@\t\r\n]/.test(s)?"'"+s:s).replace(/"/g,'""')+'"';
+}
+function reportRow(platform,scope,label,source,start,end,recorded,metric,value,status){
+ return [platform,scope,label,source,start,end,recorded,metric,value??'',status];
+}
+function renderReport(rows,start,end,generated){
+ const box=$('reportPreview');box.replaceChildren();
+ box.append(el('p','Generated '+generated+' · Selected report end dates '+start+' through '+end+'. Lifetime and overlapping measurements are not added together. Product totals are separate and not date-filtered.','small'));
+ const groups=new Map();
+ for(const row of rows){const key=row[0]+' · '+row[1]+' · '+row[2];if(!groups.has(key))groups.set(key,[]);groups.get(key).push(row)}
+ for(const [key,group] of groups){
+  const detail=el('details');detail.append(el('summary',key));
+  const list=el('ul');
+  for(const r of group){list.append(el('li',r[7]+': '+(r[8]===''?'Unavailable':r[8])+' · '+r[9]+' · '+r[3]+(r[5]?' · '+(r[4]?r[4]+' to ':'through ')+r[5]:'')+(r[6]?' · Saved '+r[6]:'')))}
+  detail.append(list);box.append(detail);
+ }
+}
+async function generateReport(){
+ const start=$('reportStart').value,end=$('reportEnd').value;
+ if(!start||!end||start>end||end>reportDay(new Date())){ $('reportStatus').textContent='Choose valid report dates through today.';return }
+ $('downloadReport').disabled=true;reportRows=[];$('reportPreview').replaceChildren();
+ $('reportStatus').textContent='Reading available saved analytics…';
+ const rows=[],generated=new Date().toISOString();
+ const [saved,productsResult]=await Promise.allSettled([req(),fetch('/api/v1/product-results',{cache:'no-store',credentials:'same-origin'}).then(r=>{if(!r.ok)throw Error('Product data unavailable');return r.json()})]);
+ if(saved.status==='rejected'){
+  rows.push(reportRow('All','Platform','Measurements','Saved analytics','','','','Platform data',null,'Could not read saved analytics; open Owner Studio and retry.'));
+ }else{
+  const d=saved.value, selected=d.reports.filter(r=>r.end>=start&&r.end<=end), subjects=new Map(d.subjects.map(s=>[s.id,s]));
+  for(const r of selected){
+   const subject=subjects.get(r.subject);
+   const label=r.label+(r.creative?' / '+r.creative:'')+(subject?' [ID '+subject.id+']':'');
+   const metrics=r.platform==='Website'?['visitors','pageviews']:Object.keys(fields);
+   for(const k of metrics){
+    const value=r.counts[k];
+    rows.push(reportRow(r.platform,r.scope,label,r.source,r.start,r.end,r.recorded,reportFields[k],value,value==null?'Not supplied by this report':r.kind+'; source-reported (not independently verified)'));
+   }
+  }
+  for(const s of d.subjects.filter(s=>!selected.some(r=>r.subject===s.id))){
+   const prior=d.reports.find(r=>r.subject===s.id);
+   rows.push(reportRow(s.platform,s.scope,s.label+' [ID '+s.id+']',prior?.source||'No saved source',prior?.start||'',prior?.end||'',prior?.recorded||'','Measurements',null,prior?'No report ending in selected dates; last saved period shown':'No saved measurements; sync supported post or import a platform report'));
+  }
+  for(const p of reportPlatforms.filter(p=>!d.subjects.some(s=>s.platform===p))){
+   rows.push(reportRow(p,'Platform','Coverage','No saved subject','','','','Measurements',null,'No saved reporting subject; add or import an authorized report'));
+  }
+ }
+ if(productsResult.status==='fulfilled'){
+  const d=productsResult.value;
+  for(const p of d.products){
+   rows.push(reportRow('Multiple','Product',p.name,'Latest tracked post counts','','','','Views',p.views,'Latest saved post totals; not a matched reporting period'));
+   rows.push(reportRow('TrafficLift','Product',p.name,'Tracked redirect clicks','','','','Store clicks',p.clicks,p.clicks_note||'All recorded clicks; not date-filtered'));
+   rows.push(reportRow('TrafficLift','Product',p.name,'Tracked redirect clicks','','','','Store clicks (7 days)',p.week,p.clicks_note||'Rolling 7 days; not selected range'));
+   rows.push(reportRow('Payhip','Product',p.name,'Recorded Payhip order messages','','','','Recorded sales',p.sales>0?p.sales:null,p.sales>0?'Recorded store sales; not campaign-attributed':'No recorded sales; complete purchase coverage not established'));
+   for(const ch of p.channels||[])rows.push(reportRow('TrafficLift','Product channel',p.name+' / '+ch.channel,'Tracked redirect clicks','','','','Store clicks',ch.clicks,'All recorded clicks; not date-filtered'));
+  }
+  rows.push(reportRow('Payhip','Store','Order coverage','Payhip order messages','','',d.last_order_message||'','Connection',d.orders_state,'Store records do not establish campaign attribution; check Payhip dashboard'));
+  rows.push(reportRow('Amazon','Store','Order coverage','Amazon Associates / KDP','','','','Attributed purchases',null,'Product totals do not establish Amazon sales; import eligible attributed reports separately'));
+ }else rows.push(reportRow('All','Product','Products','Saved product results','','','','Product data',null,'Could not read product results; retry or check Owner Studio'));
+ reportRows=rows;renderReport(rows,start,end,generated);
+ $('reportStatus').textContent='Report ready. Missing values are unavailable, not zero. Expand a section or download the CSV.';
+ $('downloadReport').disabled=false;
+}
+$('generateReport').onclick=()=>action($('generateReport'),generateReport);
+for(const id of ['reportStart','reportEnd'])$(id).onchange=()=>{$('downloadReport').disabled=true;reportRows=[];$('reportPreview').replaceChildren();$('reportStatus').textContent='Dates changed. Generate a new report.'};
+$('downloadReport').onclick=()=>{
+ if(!reportRows.length)return;
+ const headers=['Platform','Scope','Subject','Source','Period start','Period end','Last recorded UTC','Metric','Value','Coverage / status'];
+ const csv=[headers,...reportRows].map(row=>row.map(csvCell).join(',')).join('\r\n');
+ const url=URL.createObjectURL(new Blob(['\uFEFF',csv],{type:'text/csv;charset=utf-8'}));
+ const a=document.createElement('a');a.href=url;a.download='trafficlift-analytics-'+$('reportStart').value+'-'+$('reportEnd').value+'.csv';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+};
 async function products(){
  const r=await fetch('/api/v1/product-results',{cache:'no-store',credentials:'same-origin'});if(!r.ok)return;const d=await r.json();
  const count=v=>v===null||v===undefined?'—':Number(v).toLocaleString();
  $('products').replaceChildren(...(d.products.length?d.products.map(p=>{
   const card=el('article');card.append(el('strong',p.name));
   const big=el('div',undefined,'big');
-  [['Views',count(p.views),p.views===null?'not known yet':'on tracked posts'],['Clicks to the store',count(p.clicks),p.clicks===null?(p.clicks_note||'not marketed from here yet'):count(p.week)+' in the last 7 days'],['Sales',p.clicks===null&&p.store?'—':count(p.sales),p.sales?'$'+p.money.toFixed(2)+' '+p.currency:p.clicks===null&&p.store?'see Amazon report':d.orders_state==='connected'?'none yet':'waiting for first Payhip sale']]
+  [['Views',count(p.views),p.views===null?'not known yet':'on tracked posts'],['Clicks to the store',count(p.clicks),p.clicks===null?(p.clicks_note||'not marketed from here yet'):count(p.week)+' in the last 7 days'],['Recorded sales',p.sales>0?count(p.sales):'—',p.sales>0?'Recorded Payhip sales; not campaign-attributed':p.clicks_note?.includes('Amazon')?'see Amazon report':'no recorded sale; full purchase coverage unknown']]
    .forEach(([name,value,note])=>{const box=el('div');box.append(el('span',name,'small'),el('b',value),el('span',note,'small'));big.append(box)});
   card.append(big);
   if(p.channels.length){const more=el('details');more.append(el('summary','Where the clicks came from, and the link to use in each place'));
@@ -60,5 +143,5 @@ async function products(){
  else o.append(el('p','Your Payhip store is connected. Sales and refunds count themselves.'+(d.last_order_message?' Last message from Payhip: '+d.last_order_message.slice(0,10)+'.':''),'small'));
  $('productsBox').hidden=false;
 }
-(async()=>{await fetch('/api/v1/owner-device/enter',{method:'POST',credentials:'same-origin'});await products().catch(()=>{});await load()})().catch(e=>message(e.message));
+(async()=>{await fetch('/api/v1/owner-device/enter',{method:'POST',credentials:'same-origin'});await products().catch(()=>{});await load();$('reportBox').hidden=false;if(new URLSearchParams(location.search).get('report')==='1')await action($('generateReport'),generateReport)})().catch(e=>message(e.message));
 </script></html>
