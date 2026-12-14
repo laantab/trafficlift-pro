@@ -16,12 +16,14 @@ import os
 import sqlite3
 import threading
 import time
+import uuid
 import zipfile
 from contextlib import closing
 from pathlib import Path
 
 import requests
 from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel, Field
 
 from backend import campaign_api
 from backend.photo_video_api import video_guard
@@ -298,3 +300,55 @@ def start():
 @router.on_event("shutdown")
 def shutdown():
     stop.set()
+
+
+class GrowthShare(BaseModel):
+    """One finished one-off stock-footage video, shared through Buffer with the owner's own words."""
+    product: str = Field(min_length=1, max_length=40)
+    title: str = Field(min_length=3, max_length=100)
+    caption: str = Field(min_length=10, max_length=2000)
+    hook: str = Field(min_length=5, max_length=200)
+
+
+@router.post("/growth-video/{job}", dependencies=[Depends(owner)])
+def share_growth_video(job: uuid.UUID, payload: GrowthShare):
+    """Queue a ready one-off video for every connected Pinterest, X and TikTok account, once each."""
+    from backend import growth_api
+    video = growth_api.root() / job.hex / "video.mp4"
+    with closing(growth_api.database()) as db:
+        row = db.execute("SELECT status FROM videos WHERE id=?", (job.hex,)).fetchone()
+    if not row or row["status"] != "ready" or not video.is_file():
+        raise HTTPException(409, "That video is not ready. Nothing was sent.")
+    with closing(campaign_api.database()) as db:
+        saved = db.execute("SELECT data FROM products WHERE id=?", (payload.product,)).fetchone()
+    if not saved:
+        raise HTTPException(404, "Choose a saved product first.")
+    product = json.loads(saved["data"])
+    try:
+        _, found = channels(fresh=True)
+    except Exception:
+        raise HTTPException(502, "Buffer could not be reached. Nothing was sent.")
+    sent = []
+    with closing(database()) as db, db:
+        for channel in found:
+            service = channel["service"]
+            if service == "pinterest":
+                board = choose_board(channel, os.getenv("BUFFER_PINTEREST_BOARD", ""))
+                if not board:
+                    continue
+                link = str(campaign_api.counted(product, "pinterest")["destination"])
+                text = payload.caption[:PIN_TEXT]
+            elif service == "tiktok":
+                board, link, text = "", "", payload.caption[:TIKTOK_TEXT]
+            else:
+                board = ""
+                link = str(campaign_api.counted(product, "x")["destination"])
+                text = x_text(payload.hook, "", link)
+            inserted = db.execute("""INSERT OR IGNORE INTO posts(source,identifier,channel,service,due,state,title,text,video_path,board,url)
+                                     VALUES('growth',?,?,?,?,'scheduled',?,?,?,?,?)""",
+                                  (job.hex, channel["id"], service, time.time(), payload.title[:PIN_TITLE], text,
+                                   str(video), board, link)).rowcount
+            if inserted:
+                sent.append(SERVICES[service])
+    start()
+    return {"queued": sent}
