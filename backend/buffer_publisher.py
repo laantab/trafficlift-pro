@@ -1,0 +1,291 @@
+"""Pinterest and X posts through the owner's Buffer account.
+
+Pinterest has not yet approved TrafficLift for automatic posting, and X charges
+for posting from an app. Buffer's free plan posts to both, so each finished
+Autopilot video is also handed to Buffer, which shares it right away on every
+Pinterest and X account connected there.
+
+The Buffer key lives only in this site's private settings (BUFFER_API_KEY).
+Nothing here makes or edits media: it reuses the editor-checked video and the
+captions already written for the other networks.
+"""
+import base64
+import json
+import logging
+import os
+import sqlite3
+import threading
+import time
+import zipfile
+from contextlib import closing
+from pathlib import Path
+
+import requests
+from fastapi import APIRouter, Depends, HTTPException, Request
+
+from backend import campaign_api
+from backend.photo_video_api import video_guard
+
+router = APIRouter(prefix="/api/v1/buffer")
+stop = threading.Event()
+worker = None
+log = logging.getLogger(__name__)
+
+API = "https://api.buffer.com"
+UPLOADS = "https://uploads.buffer.com/uploads"
+SERVICES = {"pinterest": "Pinterest", "twitter": "X"}
+X_LIMIT = 280
+X_LINK = 23  # X counts every link as 23 characters.
+PIN_TITLE, PIN_TEXT = 100, 500
+cache = {"until": 0.0, "org": "", "channels": []}
+
+
+class BufferProblem(Exception):
+    pass
+
+
+def owner(request: Request):
+    video_guard(request)
+
+
+def key():
+    return os.getenv("BUFFER_API_KEY", "").strip()
+
+
+def database():
+    db = sqlite3.connect(campaign_api.root() / "buffer.sqlite", timeout=10)
+    db.row_factory = sqlite3.Row
+    db.execute("""CREATE TABLE IF NOT EXISTS posts(
+        source TEXT, identifier TEXT, channel TEXT, service TEXT, due REAL, state TEXT,
+        title TEXT, text TEXT, video_path TEXT, board TEXT DEFAULT '', url TEXT DEFAULT '',
+        post_id TEXT DEFAULT '', problem TEXT DEFAULT '', PRIMARY KEY(source,identifier,channel))""")
+    return db
+
+
+def gql(query, variables=None):
+    if not key():
+        raise BufferProblem("No Buffer key")
+    response = requests.post(API, json={"query": query, "variables": variables or {}}, timeout=60,
+                             headers={"Authorization": "Bearer " + key(), "Content-Type": "application/json"})
+    if response.status_code >= 400:
+        log.warning("Buffer refused a request: %s %s", response.status_code, response.text[:400])
+    response.raise_for_status()
+    body = response.json()
+    if body.get("errors"):
+        raise BufferProblem(body["errors"][0].get("message", "Buffer error"))
+    return body["data"]
+
+
+def channels(fresh=False):
+    """Organization and the usable Pinterest and X channels, kept for ten minutes."""
+    if not fresh and cache["until"] > time.time():
+        return cache["org"], cache["channels"]
+    orgs = gql("query { account { organizations { id } } }")["account"]["organizations"]
+    if not orgs:
+        raise BufferProblem("No Buffer organization")
+    org = orgs[0]["id"]
+    found = gql("""query($org: OrganizationId!) {
+        channels(input: {organizationId: $org}) {
+          id service name displayName isDisconnected isLocked
+          metadata { ... on PinterestMetadata { boards { serviceId name } } }
+        } }""", {"org": org})["channels"]
+    usable = [c for c in found if c["service"] in SERVICES and not c.get("isDisconnected") and not c.get("isLocked")]
+    cache.update(until=time.time() + 600, org=org, channels=usable)
+    return org, usable
+
+
+def ready():
+    """True when a Buffer key is set and at least one Pinterest or X account is connected there."""
+    if not key():
+        return False
+    try:
+        return bool(channels()[1])
+    except Exception:
+        log.warning("Buffer channels could not be read")
+        return False
+
+
+@router.get("/status", dependencies=[Depends(owner)])
+def status():
+    if not key():
+        return {"configured": False, "channels": []}
+    try:
+        _, found = channels(fresh=True)
+    except Exception:
+        return {"configured": True, "connected": False, "channels": []}
+    return {"configured": True, "connected": bool(found),
+            "channels": [{"network": SERVICES[c["service"]], "name": c.get("displayName") or c["name"]} for c in found]}
+
+
+def choose_board(channel, wanted=""):
+    boards = ((channel.get("metadata") or {}).get("boards")) or []
+    if not boards:
+        return ""
+    preferred = os.getenv("BUFFER_PINTEREST_BOARD", "").strip().lower()
+    for board in boards:
+        if board["serviceId"] == wanted or (preferred and preferred in (board["name"].lower(), board["serviceId"])):
+            return board["serviceId"]
+    for board in boards:
+        if "gift" in board["name"].lower():
+            return board["serviceId"]
+    return boards[0]["serviceId"]
+
+
+def x_text(hook, disclosure, link):
+    """One short post: the opening line, the commission note when needed, and the counted link."""
+    room = X_LIMIT - X_LINK - 2 - len(disclosure)
+    hook = hook.strip()
+    if len(hook) > room:
+        hook = hook[:max(room - 1, 0)].rsplit(" ", 1)[0].rstrip(",.;:") + "…"
+    return (hook + "\n\n" + disclosure + link).strip()
+
+
+def queue_campaign(job, product_key, product_name, board="", skip_pinterest=False, when=None):
+    """Hand one finished Autopilot video to every connected Pinterest and X account. Returns network names."""
+    try:
+        _, found = channels()
+    except Exception:
+        log.warning("Buffer was not reachable; this video was not sent there")
+        return []
+    if skip_pinterest:
+        found = [c for c in found if c["service"] != "pinterest"]
+    if not found:
+        return []
+    folder = campaign_api.root() / job
+    with zipfile.ZipFile(folder / "campaign.zip") as archive:
+        caption = archive.read("facebook-reels.txt").decode()
+    product = {"name": product_name, "destination": "", "affiliate": False}
+    with closing(campaign_api.database()) as db:
+        saved = db.execute("SELECT data FROM products WHERE id=?", (product_key,)).fetchone()
+    if saved:
+        product = json.loads(saved["data"])
+    elif product_key == "holiday":
+        product = campaign_api.HOLIDAY
+    lines = [l for l in caption.splitlines() if l.strip()]
+    hook = lines[0] if lines else product["name"]
+    disclosure = "I earn a commission through my link. " if product.get("affiliate") else ""
+    sent = []
+    with closing(database()) as db, db:
+        for channel in found:
+            service = channel["service"]
+            if service == "pinterest":
+                pin_board = choose_board(channel, board)
+                if not pin_board:
+                    continue
+                link = str(campaign_api.counted(product, "pinterest")["destination"])
+                text = caption.rsplit("\n", 1)[0][:PIN_TEXT]
+            else:
+                pin_board = ""
+                link = str(campaign_api.counted(product, "x")["destination"])
+                text = x_text(hook, disclosure, link)
+            db.execute("""INSERT INTO posts(source,identifier,channel,service,due,state,title,text,video_path,board,url)
+                          VALUES('campaign',?,?,?,?,'scheduled',?,?,?,?,?)
+                          ON CONFLICT(source,identifier,channel) DO UPDATE SET due=excluded.due,
+                          state=CASE WHEN posts.state='failed' THEN 'scheduled' ELSE posts.state END""",
+                       (job, channel["id"], service, when or time.time(), product["name"][:PIN_TITLE], text,
+                        str(folder / "video.mp4"), pin_board, link))
+            sent.append(SERVICES[service])
+    start()
+    return sorted(set(sent), key=sent.index)
+
+
+def upload(path, org):
+    """Store the video on Buffer's servers, which it requires before posting."""
+    data = Path(path).read_bytes()
+    meta = ",".join(k + " " + base64.b64encode(v.encode()).decode()
+                    for k, v in (("filename", Path(path).name), ("organizationId", org), ("filetype", "video/mp4")))
+    response = requests.post(UPLOADS, data=data, timeout=300, headers={
+        "Authorization": "Bearer " + key(), "Tus-Resumable": "1.0.0",
+        "Content-Type": "application/offset+octet-stream",
+        "Upload-Length": str(len(data)), "Upload-Metadata": meta})
+    if response.status_code >= 400:
+        log.warning("Buffer refused the video: %s %s", response.status_code, response.text[:400])
+    response.raise_for_status()
+    asset = response.json()
+    asset_id, state = asset.get("id"), asset.get("status", "ready")
+    wait = 5
+    for _ in range(12):
+        if state == "ready":
+            return asset_id
+        if state == "failed":
+            raise BufferProblem("Buffer could not read the video")
+        time.sleep(wait)
+        wait = min(wait * 2, 60)
+        nodes = gql("""query($org: OrganizationId!, $ids: [AssetId!]!) {
+            assets(input: {organizationId: $org, ids: $ids}) { edges { node { id status } } } }""",
+                    {"org": org, "ids": [asset_id]})["assets"]["edges"]
+        state = nodes[0]["node"]["status"] if nodes else "processing"
+    raise BufferProblem("Buffer took too long with the video")
+
+
+def publish(row, uploaded):
+    org, _ = channels()
+    if row["video_path"] not in uploaded:
+        uploaded[row["video_path"]] = upload(row["video_path"], org)
+    post = {"channelId": row["channel"], "text": row["text"], "schedulingType": "automatic",
+            "mode": "shareNow", "needsApproval": False, "source": "TrafficLift",
+            "assets": [{"video": {"id": uploaded[row["video_path"]]}}]}
+    if row["service"] == "pinterest":
+        post["metadata"] = {"pinterest": {"boardServiceId": row["board"], "title": row["title"], "url": row["url"]}}
+    result = gql("""mutation($input: CreatePostInput!) { createPost(input: $input) {
+        ... on PostActionSuccess { post { id } }
+        ... on MutationError { message } } }""", {"input": post})["createPost"]
+    if not result.get("post"):
+        raise BufferProblem(result.get("message") or "Buffer did not accept the post")
+    return str(result["post"]["id"])
+
+
+def tick():
+    with closing(database()) as db:
+        rows = [dict(r) for r in db.execute(
+            "SELECT * FROM posts WHERE state='scheduled' AND due<=? ORDER BY due LIMIT 4", (time.time(),))]
+    uploaded = {}
+    for row in rows:
+        with closing(database()) as db, db:
+            db.execute("UPDATE posts SET state='sending' WHERE source=? AND identifier=? AND channel=?",
+                       (row["source"], row["identifier"], row["channel"]))
+        try:
+            post_id = publish(row, uploaded)
+            state, problem = "published", ""
+        except Exception as error:
+            log.warning("Buffer post was not confirmed: %s %s", type(error).__name__, str(error)[:200])
+            post_id, state, problem = "", "failed", str(error)[:300]
+        with closing(database()) as db, db:
+            db.execute("UPDATE posts SET state=?,post_id=?,problem=? WHERE source=? AND identifier=? AND channel=?",
+                       (state, post_id, problem, row["source"], row["identifier"], row["channel"]))
+
+
+def recent(limit=10):
+    with closing(database()) as db:
+        return [dict(r) for r in db.execute(
+            "SELECT service,title,state,problem,due FROM posts ORDER BY due DESC LIMIT ?", (limit,))]
+
+
+@router.get("/posts", dependencies=[Depends(owner)])
+def posts():
+    return [dict(r, network=SERVICES.get(r["service"], r["service"])) for r in recent(20)]
+
+
+def run():
+    while not stop.wait(15):
+        try:
+            tick()
+        except Exception:
+            continue
+
+
+@router.on_event("startup")
+def start():
+    global worker
+    if key() and (not worker or not worker.is_alive()):
+        with closing(database()) as db, db:
+            # A post cut off mid-send may already be live; leave it as failed rather than posting twice.
+            db.execute("UPDATE posts SET state='failed',problem='Stopped while sending' WHERE state='sending'")
+        stop.clear()
+        worker = threading.Thread(target=run, daemon=True)
+        worker.start()
+
+
+@router.on_event("shutdown")
+def shutdown():
+    stop.set()

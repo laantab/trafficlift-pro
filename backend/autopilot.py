@@ -260,6 +260,16 @@ def tick(now=None):
                                               caption, campaign_api.root() / plan["job"] / "video.mp4",
                                               when=time.time() + 60)
                     sent.append("Instagram")
+                try:
+                    from backend import buffer_publisher
+                    if buffer_publisher.key():
+                        # Pinterest and X through Buffer. Skip Buffer's Pinterest when Pinterest is posted directly.
+                        sent += [name for name in buffer_publisher.queue_campaign(
+                            plan["job"], plan["product"], product_names().get(plan["product"], "Video"),
+                            board=plan["board"], skip_pinterest=bool(plan["pinterest"]),
+                            when=time.time() + 60) if name not in sent]
+                except Exception:
+                    pass  # Buffer trouble never stops the other networks.
                 update(product, job="", last_job=plan["job"],
                        note="Sent a new video to " + " and ".join(sent) + " on " + plan["last_day"] + ".")
                 continue
