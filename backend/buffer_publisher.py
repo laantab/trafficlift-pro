@@ -1,9 +1,9 @@
-"""Pinterest and X posts through the owner's Buffer account.
+"""Pinterest, X and TikTok posts through the owner's Buffer account.
 
 Pinterest has not yet approved TrafficLift for automatic posting, and X charges
 for posting from an app. Buffer's free plan posts to both, so each finished
 Autopilot video is also handed to Buffer, which shares it right away on every
-Pinterest and X account connected there.
+Pinterest, X or TikTok account connected there.
 
 The Buffer key lives only in this site's private settings (BUFFER_API_KEY).
 Nothing here makes or edits media: it reuses the editor-checked video and the
@@ -33,7 +33,8 @@ log = logging.getLogger(__name__)
 
 API = "https://api.buffer.com"
 UPLOADS = "https://uploads.buffer.com/uploads"
-SERVICES = {"pinterest": "Pinterest", "twitter": "X"}
+SERVICES = {"pinterest": "Pinterest", "twitter": "X", "tiktok": "TikTok"}
+TIKTOK_TEXT = 2200
 X_LIMIT = 280
 X_LINK = 23  # X counts every link as 23 characters.
 PIN_TITLE, PIN_TEXT = 100, 500
@@ -174,6 +175,10 @@ def queue_campaign(job, product_key, product_name, board="", skip_pinterest=Fals
                     continue
                 link = str(campaign_api.counted(product, "pinterest")["destination"])
                 text = caption.rsplit("\n", 1)[0][:PIN_TEXT]
+            elif service == "tiktok":
+                # Links in TikTok captions cannot be tapped; the caption points to the profile link instead.
+                pin_board, link = "", ""
+                text = caption[:TIKTOK_TEXT]
             else:
                 pin_board = ""
                 link = str(campaign_api.counted(product, "x")["destination"])
@@ -227,6 +232,9 @@ def publish(row, uploaded):
             "assets": [{"video": {"id": uploaded[row["video_path"]]}}]}
     if row["service"] == "pinterest":
         post["metadata"] = {"pinterest": {"boardServiceId": row["board"], "title": row["title"], "url": row["url"]}}
+    elif row["service"] == "tiktok":
+        # The videos are AI-made and promote the owner's own products; TikTok labels both.
+        post["metadata"] = {"tiktok": {"isAiGenerated": True, "isBrandOrganic": True}}
     result = gql("""mutation($input: CreatePostInput!) { createPost(input: $input) {
         ... on PostActionSuccess { post { id } }
         ... on MutationError { message } } }""", {"input": post})["createPost"]

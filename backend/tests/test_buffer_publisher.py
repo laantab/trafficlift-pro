@@ -91,3 +91,22 @@ def test_failed_post_is_marked_and_can_be_retried(site, monkeypatch):
     bp.tick()
     row = bp.recent()[0]
     assert row["state"] == "failed" and "too long" in row["problem"]
+
+
+def test_tiktok_post_is_labeled_ai_made_and_promotional(site, monkeypatch):
+    calls = []
+    tiktok = {"id": "tt1", "service": "tiktok", "name": "hammer2085", "displayName": "4your Good Health",
+              "isDisconnected": False, "isLocked": False, "metadata": {}}
+    def fake_gql(query, variables=None):
+        if "organizations" in query:
+            return {"account": {"organizations": [{"id": "org1"}]}}
+        if "channels" in query:
+            return {"channels": [tiktok]}
+        calls.append(variables["input"])
+        return {"createPost": {"post": {"id": "p1"}}}
+    monkeypatch.setattr(bp, "gql", fake_gql)
+    monkeypatch.setattr(bp, "upload", lambda path, org: "asset1")
+    assert bp.queue_campaign("job1", "holiday", "Birthday Newspaper", when=0) == ["TikTok"]
+    bp.tick()
+    assert calls[0]["metadata"] == {"tiktok": {"isAiGenerated": True, "isBrandOrganic": True}}
+    assert calls[0]["text"].startswith("Your birthday made the news.")
