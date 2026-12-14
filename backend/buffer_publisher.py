@@ -255,6 +255,7 @@ def tick():
         try:
             post_id = publish(row, uploaded)
             state, problem = "published", ""
+            log.warning("BUFFERPOST published %s %s", SERVICES.get(row["service"], row["service"]), row["identifier"])
         except Exception as error:
             log.warning("Buffer post was not confirmed: %s %s", type(error).__name__, str(error)[:200])
             post_id, state, problem = "", "failed", str(error)[:300]
