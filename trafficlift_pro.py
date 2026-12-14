@@ -879,6 +879,8 @@ from backend.instagram_publisher import router as instagram_publisher_router
 app.include_router(instagram_publisher_router)
 from backend.buffer_publisher import router as buffer_publisher_router
 app.include_router(buffer_publisher_router)
+from backend.trending import router as trending_router
+app.include_router(trending_router)
 from backend.growth_instagram import router as growth_instagram_router
 app.include_router(growth_instagram_router)
 # One-use free-trial links for the birthday newspaper (the page itself has no server).
