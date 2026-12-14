@@ -747,6 +747,24 @@ def page():
                         headers={"Cache-Control": "no-store"})
 
 
+@router.get("/api/v1/pdf-ideas/writer-check")
+def writer_check(request: Request):
+    """One tiny request to the AI writer, to say plainly whether it answers and, if not, why. Writes nothing."""
+    studio.video_guard(request)
+    if not writer_key():
+        return {"ok": False, "why": "No OpenAI key is set."}
+    from openai import OpenAI
+    try:
+        OpenAI(api_key=writer_key(), timeout=20, max_retries=0).chat.completions.create(
+            model=os.getenv("OPENAI_MODEL", "gpt-4o"), max_tokens=5, messages=[{"role": "user", "content": "Say OK"}])
+        return {"ok": True, "model": os.getenv("OPENAI_MODEL", "gpt-4o")}
+    except Exception as error:
+        body = getattr(error, "body", None)
+        code = body.get("code") if isinstance(body, dict) else None
+        return {"ok": False, "error": type(error).__name__, "status": getattr(error, "status_code", None), "code": code,
+                "model": os.getenv("OPENAI_MODEL", "gpt-4o")}
+
+
 @router.get("/api/v1/pdf-ideas")
 def read(request: Request):
     studio.video_guard(request)
@@ -799,7 +817,10 @@ def make_guide(idea_id: int, request: Request, payload: Optional[Guide] = None):
         if payload is None and writer_key():
             try:
                 payload = write_guide(row["problem"])
-            except Exception:
+            except Exception as error:
+                import logging
+                logging.getLogger(__name__).warning("PDF writer failed: %s %s", type(error).__name__,
+                                                    getattr(error, "status_code", ""))
                 raise HTTPException(502, "The writer did not finish the guide. Nothing was saved. Try again in a minute.")
         if payload is None:
             if row["status"] != "ready":

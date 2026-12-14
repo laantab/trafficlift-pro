@@ -65,8 +65,9 @@ def write(product, earlier=()):
         answer = json.loads(ask(PROMPT.format(name=product["name"], feature=product["feature"],
                                               earlier="; ".join(earlier[-12:]) or "none")))
         options = answer.get("options") if isinstance(answer.get("options"), list) else [answer]
-    except Exception:
-        log.warning("AI opening unavailable; using a built-in opening")
+    except Exception as error:
+        log.warning("AI opening unavailable (%s %s); using a built-in opening", type(error).__name__,
+                    getattr(error, "status_code", ""))
         return None
     used = {e.casefold() for e in earlier}
     best = None
