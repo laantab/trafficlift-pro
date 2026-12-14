@@ -227,9 +227,18 @@ def send(settings, text, day):
     message["From"] = settings["user"]
     message["To"] = settings["to"]
     message.set_content(text)
-    with smtplib.SMTP_SSL(settings["host"], 465, timeout=30) as server:
-        server.login(settings["user"], settings["password"])
-        server.send_message(message)
+    password = "".join(settings["password"].split())  # Google shows app passwords with spaces
+    try:
+        with smtplib.SMTP_SSL(settings["host"], 465, timeout=30) as server:
+            server.login(settings["user"], password)
+            server.send_message(message)
+    except (smtplib.SMTPServerDisconnected, smtplib.SMTPConnectError, OSError) as first:
+        # Some networks drop the direct secure port; the standard submission port with STARTTLS often still works.
+        log.warning("Report email port 465 failed (%s); trying port 587", type(first).__name__)
+        with smtplib.SMTP(settings["host"], 587, timeout=30) as server:
+            server.starttls()
+            server.login(settings["user"], password)
+            server.send_message(message)
 
 
 def email_tick(now=None):

@@ -126,6 +126,15 @@ def metadata(snapshot):
                        'containsSyntheticMedia': snapshot['synthetic_media']}}
 
 
+def same_text(value):
+    """Text as YouTube keeps it: it straightens quotes, drops angle brackets and trims spacing on upload."""
+    import unicodedata
+    text = unicodedata.normalize('NFKC', str(value or ''))
+    for curly, plain in (('\u201c', '"'), ('\u201d', '"'), ('\u2018', "'"), ('\u2019', "'")):
+        text = text.replace(curly, plain)
+    return ' '.join(text.replace('<', '').replace('>', '').split())
+
+
 def verify(job, connection):
     result = api_get('videos', connection, part='snippet,status,processingDetails', id=job['video_id'])
     items = result.get('items', [])
@@ -141,7 +150,8 @@ def verify(job, connection):
     job['verified_at'] = time.time()
     expected = job['snapshot']
     if (item.get('id') != job['video_id'] or snippet.get('channelId') != expected['channel_id']
-            or snippet.get('title') != expected['title'] or snippet.get('description') != expected['description']
+            or same_text(snippet.get('title')) != same_text(expected['title'])
+            or same_text(snippet.get('description')) != same_text(expected['description'])
             or status.get('selfDeclaredMadeForKids') is not expected['made_for_kids']
             or status.get('containsSyntheticMedia', False) is not expected['synthetic_media']):
         event(job, 'needs_attention', 'Uploaded video metadata differs from the approved review. Inspect YouTube Studio.')
