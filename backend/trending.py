@@ -53,6 +53,39 @@ def database():
     return db
 
 
+def on_topic(topic, title):
+    """True when the title shares enough of the topic's key words (most busy videos are about something else)."""
+    key = pdf_ideas.words(topic)
+    return bool(key) and len(key & pdf_ideas.words(title)) >= min(2, len(key))
+
+
+def reddit_by_search(topic):
+    """Reddit threads from the last month found through the web search, when Reddit blocks the server directly."""
+    if not pdf_ideas.search_key():
+        return None
+    try:
+        reply = requests.post(pdf_ideas.live_research.TAVILY_ENDPOINT, timeout=(3, 12),
+                              headers={"Authorization": "Bearer " + pdf_ideas.search_key()},
+                              json={"query": topic, "max_results": 15, "search_depth": "basic", "time_range": "month",
+                                    "include_domains": ["reddit.com"]})
+        results = reply.json().get("results") or [] if reply.status_code == 200 else None
+    except (requests.RequestException, ValueError, AttributeError):
+        return None
+    if results is None:
+        return None
+    found = []
+    for result in results:
+        url, title = str(result.get("url") or ""), re.sub(r"\s*:\s*r/\w+\s*$", "", str(result.get("title") or "")).strip()
+        where = re.search(r"reddit\.com/r/(\w+)/comments/", url)
+        if not where or not title or JUNK.search(title) or not on_topic(topic, title):
+            continue
+        found.append({"source": "Reddit", "where": "r/" + where.group(1), "title": title[:300],
+                      "url": "https://www.reddit.com" + url.split("reddit.com", 1)[1], "date": "this month",
+                      "numbers": "discussed this month", "weight": 300 * float(result.get("score") or 0.5),
+                      "question": title.endswith("?")})
+    return found
+
+
 def reddit(topic):
     """Top Reddit posts about the topic from the last month, or None when Reddit would not answer."""
     try:
@@ -60,10 +93,10 @@ def reddit(topic):
                              params={"q": topic, "sort": "top", "t": "month", "limit": 40, "raw_json": 1,
                                      "include_over_18": "off", "type": "link"})
         if reply.status_code != 200:
-            return None
+            return reddit_by_search(topic)
         posts = [child["data"] for child in reply.json()["data"]["children"]]
     except (requests.RequestException, ValueError, LookupError, TypeError):
-        return None
+        return reddit_by_search(topic)
     cutoff, found = time.time() - 30 * DAY, []
     for post in posts:
         title = str(post.get("title") or "").strip()
@@ -86,8 +119,8 @@ def youtube(topic):
     try:
         connection = youtube_publisher.credentials()
         since = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=30)).strftime("%Y-%m-%dT%H:%M:%SZ")
-        hits = youtube_publisher.api_get("search", connection, part="snippet", q=topic, type="video", order="viewCount",
-                                         publishedAfter=since, maxResults=15, safeSearch="strict",
+        hits = youtube_publisher.api_get("search", connection, part="snippet", q=topic, type="video", order="relevance",
+                                         publishedAfter=since, maxResults=25, safeSearch="strict",
                                          relevanceLanguage="en").get("items", [])
         ids = [hit["id"]["videoId"] for hit in hits if hit.get("id", {}).get("videoId")]
         stats = {item["id"]: item.get("statistics", {}) for item in youtube_publisher.api_get(
@@ -99,7 +132,7 @@ def youtube(topic):
         video, snippet = hit.get("id", {}).get("videoId"), hit.get("snippet", {})
         title = re.sub(r"&#39;|&quot;|&amp;", lambda m: {"&#39;": "'", "&quot;": '"', "&amp;": "&"}[m.group()],
                        str(snippet.get("title") or "")).strip()
-        if not video or not title or JUNK.search(title):
+        if not video or not title or JUNK.search(title) or not on_topic(topic, title):
             continue
         views = int(stats.get(video, {}).get("viewCount") or 0)
         found.append({"source": "YouTube", "where": str(snippet.get("channelTitle") or "")[:80], "title": title[:300],
@@ -119,7 +152,7 @@ def rank(items):
 def look(topic):
     topic = " ".join(topic.split())
     with closing(database()) as db:
-        row = db.execute("SELECT made, data FROM found WHERE topic=?", (topic.lower(),)).fetchone()
+        row = db.execute("SELECT made, data FROM found WHERE topic=?", ("v2:" + topic.lower(),)).fetchone()
     if row and row["made"] > time.time() - KEEP:
         return json.loads(row["data"])
     with ThreadPoolExecutor(2) as pool:
@@ -132,7 +165,7 @@ def look(topic):
               "items": items[:30]}
     if from_reddit is not None or from_youtube is not None:
         with closing(database()) as db, db:
-            db.execute("INSERT OR REPLACE INTO found VALUES (?,?,?)", (topic.lower(), time.time(), json.dumps(result)))
+            db.execute("INSERT OR REPLACE INTO found VALUES (?,?,?)", ("v2:" + topic.lower(), time.time(), json.dumps(result)))
     return result
 
 

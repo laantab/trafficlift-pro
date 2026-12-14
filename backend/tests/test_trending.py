@@ -76,3 +76,18 @@ def test_pick_goes_to_pdf_ideas_once(client):
 def test_other_sites_are_refused(client):
     pick = {"topic": "x", "title": "Some title here", "url": "https://evil.example/x"}
     assert client.post("/api/v1/trending/to-pdf-ideas", json=pick).status_code == 422
+
+
+def test_off_topic_titles_are_dropped():
+    assert trending.on_topic("getting my kid to read", "These Parents Found a Clever Way to Get Their Kids to Read")
+    assert not trending.on_topic("getting my kid to read", "Rocky Relationships | Reading Reddit Stories")
+
+
+def test_reddit_blocked_falls_back_to_search(monkeypatch):
+    monkeypatch.setattr(trending.requests, "get", lambda *a, **k: Reply(403, {}))
+    monkeypatch.setattr(trending.pdf_ideas, "search_key", lambda: "k")
+    monkeypatch.setattr(trending.requests, "post", lambda *a, **k: Reply(200, {"results": [
+        {"url": "https://www.reddit.com/r/Parenting/comments/abc/how_do_i/", "title": "How do I get my kid to read more? : r/Parenting", "score": 0.9},
+        {"url": "https://www.reddit.com/r/funny/comments/xyz/cat/", "title": "Look at my cat", "score": 0.9}]}))
+    found = trending.reddit("getting my kid to read")
+    assert [item["title"] for item in found] == ["How do I get my kid to read more?"]
