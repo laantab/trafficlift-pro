@@ -23,7 +23,7 @@ from datetime import datetime, timezone
 from email.message import EmailMessage
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import PlainTextResponse
 
 from backend import ad_results
@@ -334,3 +334,22 @@ def start_email():
 @router.on_event("shutdown")
 def stop_email():
     stop.set()
+
+
+@router.post("/api/v1/daily-report-email/send-now")
+def send_now(request: Request):
+    """Owner only: email today's report now, even after the day's automatic tries ran out. Says plainly if it fails."""
+    from backend.photo_video_api import video_guard
+    video_guard(request)
+    settings = email_settings()
+    if not settings:
+        return {"sent": False, "why": "The report email is not set up."}
+    now = datetime.now(timezone.utc)
+    day = now.astimezone(ZoneInfo(settings["zone"])).strftime("%Y-%m-%d")
+    try:
+        send(settings, build(now=now), day)
+    except Exception as error:
+        log.warning("Report email sent by hand failed: %s", type(error).__name__)
+        return {"sent": False, "why": type(error).__name__}
+    sent_day_file().write_text(day)
+    return {"sent": True, "to": settings["to"], "day": day}
