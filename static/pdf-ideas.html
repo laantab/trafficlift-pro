@@ -72,6 +72,7 @@ function card(idea,writer){
  if(idea.status==='new')box.append(button('Save this idea','',act(idea,'save'),'Saving…'));
  if(idea.status==='saved')box.append(button('Make the guide','',act(idea,'guide',writer?'The guide is ready.':'Marked. Tell Claude “write my saved guides” and it will appear here.'),writer?'Writing… this takes about a minute':'Marking…'));
  if(idea.editor){
+  const read=text('a',stage==='approved'?'Read the PDF':'Read the draft PDF');read.href='/api/v1/pdf-ideas/'+idea.id+'/guide.pdf?view=1';read.target='_blank';read.rel='noopener';box.append(read,' · ');
   const a=text('a',stage==='approved'?'Download the PDF':'Download the draft PDF');a.href='/api/v1/pdf-ideas/'+idea.id+'/guide.pdf';box.append(a);
   const ed=document.createElement('div');ed.className='editor';ed.append(text('h3','Editor-in-Chief'));
   const list=document.createElement('ul');

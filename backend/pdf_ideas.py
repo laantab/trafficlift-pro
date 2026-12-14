@@ -977,7 +977,8 @@ def pack(idea_id: int, request: Request):
     guide = printable_pack(approved_guide(idea_id, request))
     name = (re.sub(r"[^A-Za-z0-9]+", "-", guide["title"]).strip("-") or "guide") + "-Printable-Pack"
     return Response(pdf(guide), media_type="application/pdf",
-                    headers={"Content-Disposition": 'attachment; filename="%s.pdf"' % name, "Cache-Control": "no-store"})
+                    headers={"Content-Disposition": '%s; filename="%s.pdf"' % ("inline" if view else "attachment", name),
+                             "Cache-Control": "no-store"})
 
 
 @router.get("/api/v1/pdf-ideas/{idea_id}/pack.jpg")
@@ -994,7 +995,8 @@ def pack_picture(idea_id: int, request: Request, page: int = 1):
 
 
 @router.get("/api/v1/pdf-ideas/{idea_id}/guide.pdf")
-def download(idea_id: int, request: Request):
+def download(idea_id: int, request: Request, view: bool = False):
+    """The guide as a PDF; with ?view=1 it opens in the browser instead of downloading."""
     studio.video_guard(request)
     with closing(database()) as db, db:
         row = find(db, idea_id)
@@ -1004,4 +1006,5 @@ def download(idea_id: int, request: Request):
     draft = editor(guide, row["problem"], row["review"], row["approved"], row["links"])["state"] != "approved"
     name = (re.sub(r"[^A-Za-z0-9]+", "-", guide["title"]).strip("-") or "guide") + ("-DRAFT" if draft else "")
     return Response(pdf(guide, draft), media_type="application/pdf",
-                    headers={"Content-Disposition": 'attachment; filename="%s.pdf"' % name, "Cache-Control": "no-store"})
+                    headers={"Content-Disposition": '%s; filename="%s.pdf"' % ("inline" if view else "attachment", name),
+                             "Cache-Control": "no-store"})
