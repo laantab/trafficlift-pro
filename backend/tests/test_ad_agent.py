@@ -74,6 +74,8 @@ def test_weekly_look_uses_more_of_what_works_stops_what_does_not_and_tests_one_n
         picks.append(n)
         launch("d%d" % i, n, "2026-12-15")
     assert 2 not in picks and 3 not in picks and {0, 1} & set(picks)
+    # the same opening (and so the same title) never goes out twice within 4 videos
+    assert all(picks[i] not in picks[i + 1:i + 4] for i in range(len(picks)))
     assert ad_agent.weekly(MONDAY, products=[("p1", "Bedtime Book", STORE, False)]) is None     # once a week
     assert "Using more of" in "\n".join(ad_agent.report_lines())
 

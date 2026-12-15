@@ -88,7 +88,10 @@ def choose_opening(product, used, order, openings, rotate):
         if status == "test" and n in allowed and n not in tested:
             return n
     last_seen = lambda n: max((i for i, v in enumerate(history) if v == n), default=-1)
-    favored = [n for n, (status, _) in marks.items() if status == "more" and n in allowed]
+    # An opening that works still waits until 3 other videos have gone out, so the same title
+    # never posts twice in a few days (YouTube shows near-copies to almost no one).
+    recent = set(history[-3:])
+    favored = [n for n, (status, _) in marks.items() if status == "more" and n in allowed and n not in recent]
     # Every other video uses one of the openings that works, the one used longest ago.
     if favored and len(history) % 2 == 0:
         return min(favored, key=last_seen)
@@ -96,7 +99,7 @@ def choose_opening(product, used, order, openings, rotate):
     if fresh:
         return fresh[0]
     if rotate or favored:
-        return min(allowed, key=last_seen)
+        return min((n for n in allowed if n not in recent), key=last_seen, default=min(allowed, key=last_seen))
     return None
 
 
