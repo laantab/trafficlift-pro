@@ -176,7 +176,7 @@ def test_one_finished_campaign_video_goes_out_once_and_only_when_verified(site, 
     assert ig.post_campaign(job) == {"state": "scheduled"} and ig.post_campaign(job) == {"state": "scheduled"}
     with ig.database() as db:
         rows = db.execute("SELECT title, description FROM reels WHERE source='campaign'").fetchall()
-    assert len(rows) == 1 and rows[0]["title"] == "Raising a Reader at 9" and rows[0]["description"].endswith("profile")
+    assert len(rows) == 1 and rows[0]["title"] == "Raising a Reader at 9" and rows[0]["description"].endswith("keepitrealnow.com/shop")
 
 
 def autopilot_setup(monkeypatch):

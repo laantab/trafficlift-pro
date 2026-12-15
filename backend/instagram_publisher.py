@@ -134,6 +134,10 @@ def post_campaign(job: uuid.UUID):
     with zipfile.ZipFile(folder / "campaign.zip") as archive:
         caption = archive.read("instagram-reels.txt").decode()
     title = json.loads(saved["data"])["name"] if saved else campaign_api.HOLIDAY["name"]
+    # Instagram captions cannot hold a tappable link and the profile has no link button, so the caption
+    # names the website address instead (the same rule as TikTok).
+    from backend.buffer_publisher import tiktok_caption
+    caption = tiktok_caption(caption, title)
     queue("campaign", job.hex, title, caption, folder / "video.mp4", when=time.time() + 60)
     return {"state": status_for("campaign", job.hex)}
 
