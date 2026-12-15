@@ -116,18 +116,37 @@ def autopilot_lines():
     return lines
 
 
-def facebook_lines():
+PROBLEM_DAYS = 3   # a Reel that did not post is named for this many days, then leaves the report
+
+
+def reel_lines(db, problems, now=None):
+    """Reels counted by status. One that did not post is named with its day, and only while it is recent:
+    an old failure nobody can act on would otherwise sit in every report for good."""
+    now = now or time.time()
+    zone = ZoneInfo(report_time()[1])
+    lines = []
+    for row in db.execute("SELECT state, COUNT(*) AS total FROM reels WHERE state NOT IN (%s) GROUP BY state"
+                          % ",".join("?" * len(problems)), problems).fetchall():
+        lines.append((row["state"], f"- {row['state']}: {row['total']}"))
+    for state in problems:
+        recent = db.execute("SELECT title, due FROM reels WHERE state=? AND due>=? ORDER BY due DESC",
+                            (state, now - PROBLEM_DAYS * 86400)).fetchall()
+        if recent:
+            names = [f"  {r['title'] or 'Video'}, {datetime.fromtimestamp(r['due'], zone):%Y-%m-%d}" for r in recent]
+            lines.append((state, "\n".join([f"- {state}: {len(recent)}", *names])))
+    return [line for _, line in sorted(lines)]
+
+
+def facebook_lines(now=None):
     from backend import facebook_publisher
     with closing(facebook_publisher.database()) as db:
-        rows = db.execute("SELECT state, COUNT(*) AS total FROM reels GROUP BY state ORDER BY state").fetchall()
-    return [f"- {row['state']}: {row['total']}" for row in rows]
+        return reel_lines(db, ("failed", "check feed"), now)
 
 
-def instagram_lines():
+def instagram_lines(now=None):
     from backend import instagram_publisher
     with closing(instagram_publisher.database()) as db:
-        rows = db.execute("SELECT state, COUNT(*) AS total FROM reels GROUP BY state ORDER BY state").fetchall()
-    return [f"- {row['state']}: {row['total']}" for row in rows]
+        return reel_lines(db, ("failed", "check profile"), now)
 
 
 def trial_lines():
