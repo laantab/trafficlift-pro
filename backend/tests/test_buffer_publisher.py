@@ -110,3 +110,9 @@ def test_tiktok_post_is_labeled_ai_made_and_promotional(site, monkeypatch):
     bp.tick()
     assert calls[0]["metadata"] == {"tiktok": {"isAiGenerated": True, "isBrandOrganic": True}}
     assert calls[0]["text"].startswith("Your birthday made the news.")
+    assert "https://" not in calls[0]["text"] and calls[0]["text"].endswith("keepitrealnow.com/shop (also in my bio)")
+
+
+def test_tiktok_caption_drops_dead_links():
+    text = bp.tiktok_caption("Hook line.\nTo get it, tap my name, then the link on my page.\nGuide: https://x.example/go")
+    assert text == "Hook line.\n\nShop: keepitrealnow.com/shop (also in my bio)"

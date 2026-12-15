@@ -13,6 +13,7 @@ import base64
 import json
 import logging
 import os
+import re
 import sqlite3
 import threading
 import time
@@ -134,6 +135,19 @@ def choose_board(channel, wanted=""):
     return boards[0]["serviceId"]
 
 
+SHOP = "keepitrealnow.com/shop"
+
+
+def tiktok_caption(caption):
+    """TikTok links in captions cannot be tapped and the profile has no link button yet, so drop the dead
+    links and 'tap my name' lines and say plainly where to go: the shop address written in the bio."""
+    keep = [line for line in caption.splitlines()
+            if not re.search(r"https?://|tap my name|link on my page|link in (my )?bio", line, re.I)]
+    text = "\n".join(keep).strip()
+    ending = "\n\nShop: " + SHOP + " (also in my bio)"
+    return (text[:TIKTOK_TEXT - len(ending)].rstrip() + ending).strip()
+
+
 def x_text(hook, disclosure, link):
     """One short post: the opening line, the commission note when needed, and the counted link."""
     room = X_LIMIT - X_LINK - 2 - len(disclosure)
@@ -180,7 +194,7 @@ def queue_campaign(job, product_key, product_name, board="", skip_pinterest=Fals
             elif service == "tiktok":
                 # Links in TikTok captions cannot be tapped; the caption points to the profile link instead.
                 pin_board, link = "", ""
-                text = caption[:TIKTOK_TEXT]
+                text = tiktok_caption(caption)
             else:
                 pin_board = ""
                 link = str(campaign_api.counted(product, "x")["destination"])
@@ -339,7 +353,7 @@ def share_growth_video(job: uuid.UUID, payload: GrowthShare):
                 link = str(campaign_api.counted(product, "pinterest")["destination"])
                 text = payload.caption[:PIN_TEXT]
             elif service == "tiktok":
-                board, link, text = "", "", payload.caption[:TIKTOK_TEXT]
+                board, link, text = "", "", tiktok_caption(payload.caption)
             else:
                 board = ""
                 link = str(campaign_api.counted(product, "x")["destination"])
