@@ -138,13 +138,19 @@ def choose_board(channel, wanted=""):
 SHOP = "keepitrealnow.com/shop"
 
 
-def tiktok_caption(caption):
+COMIC = "keepitrealnow.com/personalized-comic-book"
+
+
+def tiktok_caption(caption, product_name=""):
     """TikTok links in captions cannot be tapped and the profile has no link button yet, so drop the dead
     links and 'tap my name' lines and say plainly where to go: the shop address written in the bio."""
     keep = [line for line in caption.splitlines()
             if not re.search(r"https?://|tap my name|link on my page|link in (my )?bio", line, re.I)]
     text = "\n".join(keep).strip()
-    ending = "\n\nShop: " + SHOP + " (also in my bio)"
+    if "comic" in product_name.lower():
+        ending = "\n\nMake yours: " + COMIC + " (also in my bio)"
+    else:
+        ending = "\n\nShop: " + SHOP
     return (text[:TIKTOK_TEXT - len(ending)].rstrip() + ending).strip()
 
 
@@ -194,7 +200,7 @@ def queue_campaign(job, product_key, product_name, board="", skip_pinterest=Fals
             elif service == "tiktok":
                 # Links in TikTok captions cannot be tapped; the caption points to the profile link instead.
                 pin_board, link = "", ""
-                text = tiktok_caption(caption)
+                text = tiktok_caption(caption, product["name"])
             else:
                 pin_board = ""
                 link = str(campaign_api.counted(product, "x")["destination"])
@@ -353,7 +359,7 @@ def share_growth_video(job: uuid.UUID, payload: GrowthShare):
                 link = str(campaign_api.counted(product, "pinterest")["destination"])
                 text = payload.caption[:PIN_TEXT]
             elif service == "tiktok":
-                board, link, text = "", "", tiktok_caption(payload.caption)
+                board, link, text = "", "", tiktok_caption(payload.caption, product.get("name", ""))
             else:
                 board = ""
                 link = str(campaign_api.counted(product, "x")["destination"])
