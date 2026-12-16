@@ -247,11 +247,16 @@ def upload(path, org):
 
 def publish(row, uploaded):
     org, _ = channels()
-    if row["video_path"] not in uploaded:
-        uploaded[row["video_path"]] = upload(row["video_path"], org)
+    if row["video_path"].endswith(".jpg"):
+        # A picture pin from the Pinterest agent: Buffer fetches the picture from this site's public address.
+        from backend import product_results
+        asset = {"image": {"url": "%s/pin-art/%s" % (product_results.site(), Path(row["video_path"]).name)}}
+    else:
+        if row["video_path"] not in uploaded:
+            uploaded[row["video_path"]] = upload(row["video_path"], org)
+        asset = {"video": {"id": uploaded[row["video_path"]]}}
     post = {"channelId": row["channel"], "text": row["text"], "schedulingType": "automatic",
-            "mode": "shareNow", "needsApproval": False, "source": "TrafficLift",
-            "assets": [{"video": {"id": uploaded[row["video_path"]]}}]}
+            "mode": "shareNow", "needsApproval": False, "source": "TrafficLift", "assets": [asset]}
     if row["service"] == "pinterest":
         post["metadata"] = {"pinterest": {"boardServiceId": row["board"], "title": row["title"], "url": row["url"]}}
     elif row["service"] == "tiktok":

@@ -310,6 +310,11 @@ def run():
             from backend import ad_agent
             ad_agent.tick()
         except Exception:
+            pass
+        try:
+            from backend import pinterest_agent
+            pinterest_agent.tick()
+        except Exception:
             continue
 
 

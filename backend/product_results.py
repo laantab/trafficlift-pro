@@ -161,6 +161,8 @@ def counted_in(text, store):
 
 
 def channel_name(channel):
+    if channel.startswith("pin-"):
+        return "Pinterest picture pins (%s)" % channel[4:].replace("-", " ")
     if channel.startswith("video-o") and channel[7:].isdigit():
         return "Videos, opening %d" % (int(channel[7:]) + 1)
     return dict(CHANNELS).get(channel, channel)

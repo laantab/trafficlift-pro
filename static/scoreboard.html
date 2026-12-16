@@ -39,6 +39,10 @@ button.plain{background:white;color:#14513f}
 <p class="muted">Every Monday morning it reads which video openings send people to your store. It uses more of the ones that work, stops the ones nobody clicks, and tests one new opening a week. Bigger changes come to you above as yes-or-no questions.</p>
 <div class="card"><p id="agentWhen" class="muted"></p><div id="agentNote"></div><ul id="agentOpenings"></ul></div>
 
+<h2>Pinterest agent</h2>
+<p class="muted">Every day it makes 3 picture pins with the words people search for on Pinterest and sends them through Buffer at different times. Every Monday it pins more of the search words that get clicks and sets aside the ones nobody clicks.</p>
+<div class="card"><p id="pinWhen" class="muted"></p><div id="pinNote"></div><ul id="pinRecent"></ul><button class="plain" id="pinToggle" type="button"></button></div>
+
 <h2>What it changed</h2>
 <div class="card"><ul id="log"></ul></div>
 <div id="answeredBox" hidden><h2>Your answers</h2><div class="card"><ul id="answered"></ul></div></div>
@@ -83,6 +87,12 @@ function render(d){
  el('agentWhen').textContent=a.made?'Last weekly look: '+a.made:'The first weekly look is next Monday morning.';
  el('agentNote').replaceChildren(...(a.note?a.note.split('\n').map(line=>text('p',line)):[]));
  el('agentOpenings').replaceChildren(...a.openings.map(o=>text('li',o.product+' · “'+o.opening+'” · '+o.status)));
+ const p=d.pinterest||{recent:[]};
+ el('pinWhen').textContent=(p.on?'On':'Off')+' · '+p.pins_this_week+' pins in the last 7 days · '+(p.made?'Last weekly look: '+p.made:'First weekly look is next Monday morning.');
+ el('pinNote').replaceChildren(...(p.note?p.note.split('\n').map(line=>text('p',line)):[]));
+ el('pinRecent').replaceChildren(...p.recent.map(r=>text('li',r.day+' · '+r.product+' · “'+r.title+'” · '+r.state)));
+ el('pinToggle').textContent=p.on?'Turn the Pinterest agent off':'Turn the Pinterest agent on';
+ el('pinToggle').onclick=async()=>{try{await api('/api/v1/pinterest-agent',{on:!p.on});render(await api('/api/v1/scoreboard'))}catch(x){say(x.message)}};
  el('answeredBox').hidden=!d.answered.length;
  el('answered').replaceChildren(...d.answered.map(r=>text('li',r.answered+' · '+r.answer.toUpperCase()+' · '+r.title)));
 }

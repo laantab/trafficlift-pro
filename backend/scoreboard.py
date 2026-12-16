@@ -224,6 +224,7 @@ def overview(db):
             "SELECT title, answer, answered FROM proposals WHERE answer IS NOT NULL ORDER BY id DESC LIMIT 10")],
         "signals": signals,
         "agent": agent_summary(),
+        "pinterest": pinterest_summary(),
     }
 
 
@@ -234,6 +235,15 @@ def agent_summary():
     except Exception:
         log.exception("Advertising agent summary unavailable")
         return {"note": None, "made": None, "openings": []}
+
+
+def pinterest_summary():
+    try:
+        from backend import pinterest_agent
+        return pinterest_agent.summary()
+    except Exception:
+        log.exception("Pinterest agent summary unavailable")
+        return {"on": False, "pins_this_week": 0, "note": None, "made": None, "recent": []}
 
 
 def report_lines():
@@ -334,5 +344,8 @@ def answer(question: int, payload: Answer, request: Request):
     if row["key"].startswith("agent-"):
         from backend import ad_agent
         ad_agent.on_answer(row["key"], payload.answer)
+    if row["key"].startswith("pinagent-"):
+        from backend import pinterest_agent
+        pinterest_agent.on_answer(row["key"], payload.answer)
     with closing(growth_youtube.database()) as db, db:
         return overview(db)
