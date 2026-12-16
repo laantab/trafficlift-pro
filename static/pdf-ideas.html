@@ -22,6 +22,12 @@ strong.title{display:block;font-size:19px;margin:2px 0 4px}.tag{display:inline-b
 <p class="muted">Find problems people are asking about online, save the good ones, and turn one into a PDF guide you can sell.</p>
 <p id="message" role="status" class="no"></p>
 <div id="app" hidden>
+<details class="card"><summary>Organic Lift · 60-day spending limit</summary>
+<p>Up to $50 per 30-day period through February 13: $25 for PDF writing, $10 for research, and $15 held in reserve. Existing subscriptions, hosting and other app agents are excluded. This does not schedule guide creation or publish anything.</p>
+<p>These controls cover PDF and researched-blog writing and basic research requests. They count maximum cost reservations, including failed attempts, rather than claiming to show your provider invoice. No paid ads or premium video generation are enabled.</p>
+<p id="pilotStatus" role="status">Loading spending controls…</p>
+<button type="button" id="pilotActivate">Activate approved spending limit</button><button type="button" id="pilotPause">Pause paid pilot work</button>
+</details>
 <div class="card">
 <label for="topic"><strong>1. Pick a topic</strong></label><br>
 <select id="topic"></select>
@@ -140,5 +146,7 @@ el('go').onclick=async()=>{
  try{render(await api('/api/v1/pdf-ideas/find',{topic}))}catch(x){say(x.message)}
  el('go').disabled=false;el('go').textContent='Find ideas';
 };
-(async()=>{await fetch('/api/v1/owner-device/enter',{method:'POST',credentials:'same-origin',cache:'no-store'}).catch(()=>{});render(await api('/api/v1/pdf-ideas'))})().catch(e=>say(e.message));
+function showPilot(d){el('pilotStatus').textContent=(d.enabled?'Active':d.configured?'Paused or ended':'Not activated')+' · Maximum reserved this period: $'+(d.period_reserved_cents/100).toFixed(2)+' · Total reserved: $'+(d.reserved_ceiling_cents/100).toFixed(2)+'. Actual provider charges are not imported.';el('pilotActivate').disabled=d.enabled;el('pilotPause').disabled=!d.enabled}
+for(const [id,path] of [['pilotActivate','activate'],['pilotPause','pause']])el(id).onclick=async()=>{el(id).disabled=true;try{showPilot(await api('/api/v1/pilot-budget/'+path,{}))}catch(e){say(e.message);el(id).disabled=false}};
+(async()=>{await fetch('/api/v1/owner-device/enter',{method:'POST',credentials:'same-origin',cache:'no-store'}).catch(()=>{});render(await api('/api/v1/pdf-ideas'));showPilot(await api('/api/v1/pilot-budget'))})().catch(e=>say(e.message));
 </script>
