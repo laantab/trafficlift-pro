@@ -55,8 +55,8 @@ def test_three_pins_a_day_go_to_buffer_once_each_with_search_words_and_seasonal_
     with pa.database() as db:
         pins = [dict(r) for r in db.execute("SELECT * FROM pin_agent_pins ORDER BY slot")]
     assert [p["slot"] for p in pins] == [0, 1, 2]
-    # The wire connectors have no search words, so they never get pins; three different products today.
-    assert len({p["product"] for p in pins}) == 3 and "wire" not in {p["product"] for p in pins}
+    # Three different products today.
+    assert len({p["product"] for p in pins}) == 3
     # In December the Christmas words go first and land on the Christmas board.
     seasons = {t[0]: t[3] for _, themes in pa.THEMES for t in themes}
     assert all(seasons[p["theme"]] == "christmas" for p in pins)
@@ -145,3 +145,10 @@ def test_weekly_look_pins_more_of_what_gets_clicks_sets_aside_the_rest_and_asks_
     with pa.database() as db:
         assert "news" not in {r[0] for r in db.execute("SELECT product FROM pin_agent_pins WHERE day='2026-12-16'")}
     assert any("PINTEREST" in line or "picture pins" in line for line in pa.report_lines())
+
+
+def test_after_christmas_the_pdf_guides_get_a_bigger_share():
+    assert pa.weight("Raising a Reader at 9", datetime.date(2026, 12, 20)) == 1
+    assert pa.weight("Raising a Reader at 9", datetime.date(2026, 12, 23)) == 2
+    assert pa.weight("Comic Book Creator", datetime.date(2026, 12, 20)) == 3
+    assert pa.weight("Men's Warm House Slippers", datetime.date(2027, 1, 5)) == 1

@@ -83,12 +83,18 @@ THEMES = [
         ("slipper-dad", "Warm House Slippers: A Gift for Dad That Gets Used", "gift for dad, mens slippers, cozy gift for him", "", "gadget"),
         ("slipper-christmas", "Christmas Gift for Him: Warm Men's Slippers", "christmas gift for men, stocking stuffer for him, winter gift", "christmas", "christmas"),
     ]),
+    (r"wire connector", [
+        ("wire-connectors", "No-Strip Wire Connectors: Easy DIY Electrical Fix", "diy home repair, wire connectors, handy home gadgets", "", "gadget"),
+        ("wire-gift", "Handy Gift for the DIY Dad", "gift for handyman, gift for dad, garage gadgets", "", "gadget"),
+    ]),
     (r"season for everyone|coloring", [
         ("season-coloring", "Christmas Coloring Book for Adults With Reflection Prompts", "christmas coloring pages, adult coloring book, gratitude journal", "christmas", "coloring"),
     ]),
 ]
-# The two Christmas gifts come first (the owner's choice on Dec 11); every other product gets a share too.
+# Until Christmas the two Christmas gifts come first (the owner's choice on Dec 11). From Dec 23 the PDF
+# parenting guides get a bigger share too, since parenting tips are searched on Pinterest all year (Dec 16).
 WEIGHTS = ((r"comic", 3), (r"day i was born|newspaper", 3))
+WEIGHTS_AFTER_CHRISTMAS = ((r"comic", 2), (r"day i was born|newspaper", 2), (r"raising a reader|stop losing it", 2))
 SEASONS = {"christmas": ((11, 1), (12, 22)), "valentine": ((12, 26), (2, 12)), "mother": ((3, 25), (5, 8))}
 BOARD_WORDS = {"christmas": ("christmas", "holiday"), "valentine": ("valentine",), "birthday": ("birthday", "keepsake"),
                "kids": ("kids", "educational"), "parenting": ("parenting", "teen"), "gadget": ("gadget", "home"),
@@ -96,7 +102,7 @@ BOARD_WORDS = {"christmas": ("christmas", "holiday"), "valentine": ("valentine",
 TAGS = {"comic": "#personalizedgifts #giftsforkids", "news": "#birthdaygiftideas #uniquegifts",
         "reader": "#readingtips #parentingtips", "calm": "#parentingtips #gentleparenting",
         "digital": "#parentingteens #onlinesafety", "maya": "#kidsbooks #bedtimestories",
-        "slipper": "#giftsforhim #giftsfordad", "season": "#christmascoloring #adultcoloring"}
+        "slipper": "#giftsforhim #giftsfordad", "season": "#christmascoloring #adultcoloring", "wire": "#diyhome #homeimprovement"}
 
 
 def database():
@@ -141,8 +147,9 @@ def themes_for(name):
     return []
 
 
-def weight(name):
-    return next((w for pattern, w in WEIGHTS if re.search(pattern, name, re.I)), 1)
+def weight(name, day=None):
+    table = WEIGHTS if day is None or in_season("christmas", day) else WEIGHTS_AFTER_CHRISTMAS
+    return next((w for pattern, w in table if re.search(pattern, name, re.I)), 1)
 
 
 def products():
@@ -176,7 +183,7 @@ def choose(db, day):
     if not options:
         return None
     fresh = [o for o in options if o[0] not in today] or options
-    key, data, live = min(fresh, key=lambda o: (counts.get(o[0], 0) / weight(o[1]["name"]), o[0]))
+    key, data, live = min(fresh, key=lambda o: (counts.get(o[0], 0) / weight(o[1]["name"], day), o[0]))
     # Seasonal themes go first while their season lasts; then the least used, counting favored themes at half.
     theme = min(live, key=lambda t: (not t[3], used.get(t[0], 0) / (2 if marks.get(t[0]) == "more" else 1), t[0]))
     return key, data, theme
