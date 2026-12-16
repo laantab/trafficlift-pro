@@ -87,22 +87,81 @@ THEMES = [
         ("wire-connectors", "No-Strip Wire Connectors: Easy DIY Electrical Fix", "diy home repair, wire connectors, handy home gadgets", "", "gadget"),
         ("wire-gift", "Handy Gift for the DIY Dad", "gift for handyman, gift for dad, garage gadgets", "", "gadget"),
     ]),
+    (r"gift guide", [
+        ("guide-budget", "10 Practical Christmas Gifts That Won't Break the Budget", "christmas gift ideas, budget christmas gifts, useful gifts", "christmas", "christmas"),
+        ("guide-cook", "Christmas Gift Ideas for the Home Cook", "gifts for cooks, kitchen gift ideas, christmas gifts for mom", "christmas", "christmas"),
+        ("guide-house", "Useful Christmas Gifts for Around the House", "practical christmas gifts, home gadgets, gifts for dad", "christmas", "christmas"),
+    ]),
+    (r"response kit", [
+        ("kit-school", "How to Talk to Your Child's School: Printable Parent Kit", "parent teacher communication, school printables, parenting printable", "", "parenting"),
+        ("kit-bully", "What to Do When Your Child Is Bullied Online: Printable Sheets", "cyberbullying help for parents, school meeting checklist, printable", "", "parenting"),
+    ]),
+    (r"reading log", [
+        ("log-kids", "Printable Reading Log for Kids", "reading log printable, reading tracker for kids, summer reading", "", "kids"),
+        ("log-habit", "Make Reading a Daily Habit: Kids Reading Log Pack", "reading habit for kids, homeschool printable, book log", "", "kids"),
+    ]),
+    (r"4-week reading plan", [
+        ("etsyreader-plan", "4-Week Reading Plan for 9 Year Olds (Printable)", "reading plan for kids, 3rd grade reading, reluctant reader help", "", "kids"),
+    ]),
+    (r"fasting blueprint", [
+        ("fasting-beginners", "Intermittent Fasting for Beginners: A Balanced Guide", "intermittent fasting for beginners, fasting book, healthy habits", "", "fasting"),
+        ("fasting-honest", "Intermittent Fasting Without the Quick-Fix Promises", "intermittent fasting guide, realistic weight management, fasting tips", "", "fasting"),
+    ]),
+    (r"partnering with schools", [
+        ("partner-parents", "Parent-Teacher Communication Tips for the Digital Age", "working with your child's school, parent tips, digital parenting", "", "parenting"),
+        ("partner-online", "How to Get Your Child's School to Help With Online Problems", "cyberbullying and school, parenting teens online, school help", "", "parenting"),
+    ]),
     (r"season for everyone|coloring", [
         ("season-coloring", "Christmas Coloring Book for Adults With Reflection Prompts", "christmas coloring pages, adult coloring book, gratitude journal", "christmas", "coloring"),
     ]),
 ]
-# Until Christmas the two Christmas gifts come first (the owner's choice on Dec 11). From Dec 23 the PDF
-# parenting guides get a bigger share too, since parenting tips are searched on Pinterest all year (Dec 16).
-WEIGHTS = ((r"comic", 3), (r"day i was born|newspaper", 3))
+# Until Christmas the two Christmas gifts come first (the owner's choice on Dec 11) and the gift guide, whose
+# Amazon links count toward the 3-sales goal, comes next. The PDF parenting guides get a bigger share all
+# year, since parenting tips are searched on Pinterest all year (the owner's choice on Dec 16).
+WEIGHTS = ((r"comic", 3), (r"day i was born|newspaper", 3), (r"gift guide", 2), (r"raising a reader|stop losing it", 2))
 WEIGHTS_AFTER_CHRISTMAS = ((r"comic", 2), (r"day i was born|newspaper", 2), (r"raising a reader|stop losing it", 2))
+
+# Things sold outside TrafficLift's saved products: the gift guide post, Etsy printables and two books.
+# Each has its own store page, a picture to put on the pin, and its own search words (Dec 16).
+ETSY = "https://i.etsystatic.com/67270499/r/il/%s/il_fullxfull.%s.jpg"
+EXTRAS = [
+    ("x-gift-guide", {"name": "Practical Christmas Gift Guide", "destination": "https://keepitrealnow.com/practical-christmas-gifts-on-a-budget/",
+                      "feature": "10 useful gifts that won't break the budget"},
+     ["https://keepitrealnow.com/wp-content/uploads/2026/12/practical-christmas-gifts-2026-gift-guide.jpg",
+      "https://keepitrealnow.com/wp-content/uploads/2026/12/christmas-gifts-for-the-home-cook.jpg",
+      "https://keepitrealnow.com/wp-content/uploads/2026/12/christmas-gifts-for-around-the-house.jpg",
+      "https://keepitrealnow.com/wp-content/uploads/2026/12/christmas-gifts-for-someone-special.jpg"]),
+    ("x-etsy-kit", {"name": "Family-School Response Kit (Etsy printable)",
+                    "destination": "https://www.etsy.com/listing/4637493616/family-school-response-kit-8-printable",
+                    "feature": "8 printable sheets for working with your child's school"},
+     [ETSY % ("7d3db2/9019982632", "9019982632_dicq")]),
+    ("x-etsy-log", {"name": "Printable Reading Log Pack (Etsy)",
+                    "destination": "https://www.etsy.com/listing/4635716030/printable-reading-log-pack-for-kids-6",
+                    "feature": "Printable reading logs that make reading a daily habit"},
+     [ETSY % ("edc161/9055040487", "9055040487_o1z0")]),
+    ("x-etsy-reader", {"name": "4-Week Reading Plan for 9 Year Olds (Etsy printable)",
+                       "destination": "https://www.etsy.com/listing/4635689155/raising-a-reader-at-9-4-week-reading",
+                       "feature": "A 4-week reading plan for 9 year olds"},
+     [ETSY % ("e037f7/9007063822", "9007063822_2n0o")]),
+    ("x-fasting", {"name": "The Fasting Blueprint", "destination": "https://www.amazon.com/dp/B0HSXSDDPH?tag=keepitreal039-20",
+                   "feature": "A clear, balanced guide to intermittent fasting, without quick-fix promises", "affiliate": True},
+     ["https://keepitrealnow.com/wp-content/uploads/2026/11/the-fasting-blueprint-cover.jpg"]),
+    ("x-partnering", {"name": "Partnering with Schools in the Digital Age",
+                      "destination": "https://keepitrealnow.com/partnering-with-schools-in-the-digital-age/",
+                      "feature": "How parents and schools can work together on online problems"},
+     ["https://keepitrealnow.com/wp-content/uploads/2026/12/Partnering-with-Schools-Cover-Option-2-1600x2473-1.jpg",
+      "https://keepitrealnow.com/wp-content/uploads/2026/12/Partnering-with-Schools-Cover-Option-2-1600x2473-1-663x1024.jpg"]),
+]
 SEASONS = {"christmas": ((11, 1), (12, 22)), "valentine": ((12, 26), (2, 12)), "mother": ((3, 25), (5, 8))}
 BOARD_WORDS = {"christmas": ("christmas", "holiday"), "valentine": ("valentine",), "birthday": ("birthday", "keepsake"),
                "kids": ("kids", "educational"), "parenting": ("parenting", "teen"), "gadget": ("gadget", "home"),
-               "gift": ("gift",), "coloring": ("coloring",)}
+               "gift": ("gift",), "coloring": ("coloring",), "fasting": ("fasting", "healthy")}
 TAGS = {"comic": "#personalizedgifts #giftsforkids", "news": "#birthdaygiftideas #uniquegifts",
         "reader": "#readingtips #parentingtips", "calm": "#parentingtips #gentleparenting",
         "digital": "#parentingteens #onlinesafety", "maya": "#kidsbooks #bedtimestories",
-        "slipper": "#giftsforhim #giftsfordad", "season": "#christmascoloring #adultcoloring", "wire": "#diyhome #homeimprovement"}
+        "slipper": "#giftsforhim #giftsfordad", "season": "#christmascoloring #adultcoloring", "wire": "#diyhome #homeimprovement", "guide": "#christmasgiftideas #giftguide",
+        "kit": "#parentingtips #printables", "log": "#readinglog #printables", "etsyreader": "#readingtips #printables",
+        "fasting": "#intermittentfasting #healthyhabits", "partner": "#parentingtips #digitalparenting"}
 
 
 def database():
@@ -153,11 +212,12 @@ def weight(name, day=None):
 
 
 def products():
-    """[(key, product data)] for every saved product that has search themes."""
+    """[(key, product data)] for every saved product, and every extra item, that has search themes."""
     from backend import campaign_api
     found = [("holiday", campaign_api.HOLIDAY)]
     with closing(campaign_api.database()) as db:
         found += [(row["id"], json.loads(row["data"])) for row in db.execute("SELECT * FROM products ORDER BY id")]
+    found += [(key, data) for key, data, _ in EXTRAS]
     return [(key, data) for key, data in found if themes_for(data["name"])]
 
 
@@ -239,7 +299,32 @@ def photos(key):
     from backend.campaigns import ASSETS
     if key == "holiday":
         return [ASSETS / (s + ".jpg") for s in ("cover", "art", "prompt")]
+    extra = next((urls for k, _, urls in EXTRAS if k == key), None)
+    if extra is not None:
+        return extra_photos(key, extra)
     return sorted((campaign_api.root() / key).glob("*.jpg"))
+
+
+def extra_photos(key, urls):
+    """The extra item's pictures, downloaded once and kept. A picture that cannot be fetched is skipped."""
+    import requests
+    place = folder() / "extras" / key
+    place.mkdir(parents=True, exist_ok=True)
+    kept = []
+    for n, url in enumerate(urls):
+        path = place / ("%d.jpg" % n)
+        if not path.is_file():
+            try:
+                reply = requests.get(url, timeout=30, headers={"User-Agent": "Mozilla/5.0 (TrafficLift pin maker)"})
+                if reply.status_code == 200 and reply.headers.get("content-type", "").startswith("image/"):
+                    path.write_bytes(reply.content)
+            except Exception:
+                log.warning("Pinterest agent could not fetch a picture for %s", key)
+        if path.is_file():
+            kept.append(path)
+    if key == "x-partnering" and len(kept) > 1:
+        kept = kept[:1]     # the second address is the same cover, smaller, kept only as a fallback
+    return kept
 
 
 def font(size):
@@ -262,6 +347,9 @@ def picture(key, headline, seed):
             photo = ImageOps.exif_transpose(photo).convert("RGB")
             photo.thumbnail((900, 930), Image.Resampling.LANCZOS)
             canvas.paste(photo, ((1000 - photo.width) // 2, 460 + (930 - photo.height) // 2))
+    else:   # no picture could be fetched: the pin still carries the shop address and the headline
+        draw.multiline_text((500, 925), textwrap.fill("See it at keepitrealnow.com", 18), font=font(64),
+                            fill=GREEN, anchor="mm", align="center", spacing=12)
     draw.rectangle((0, 0, 1000, 430), fill=GREEN)
     size = 84
     while size > 40:

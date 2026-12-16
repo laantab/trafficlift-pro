@@ -147,8 +147,23 @@ def test_weekly_look_pins_more_of_what_gets_clicks_sets_aside_the_rest_and_asks_
     assert any("PINTEREST" in line or "picture pins" in line for line in pa.report_lines())
 
 
-def test_after_christmas_the_pdf_guides_get_a_bigger_share():
-    assert pa.weight("Raising a Reader at 9", datetime.date(2026, 12, 20)) == 1
+def test_the_pdf_guides_get_a_bigger_share_now_and_after_christmas():
+    assert pa.weight("Raising a Reader at 9", datetime.date(2026, 12, 20)) == 2
     assert pa.weight("Raising a Reader at 9", datetime.date(2026, 12, 23)) == 2
     assert pa.weight("Comic Book Creator", datetime.date(2026, 12, 20)) == 3
     assert pa.weight("Men's Warm House Slippers", datetime.date(2027, 1, 5)) == 1
+
+
+def test_extra_items_get_their_own_search_words_and_the_gift_guide_stops_after_christmas(site, monkeypatch):
+    monkeypatch.setattr(pa, "extra_photos", lambda key, urls: [])
+    names = {key: data["name"] for key, data in pa.products()}
+    for key in ("x-gift-guide", "x-etsy-kit", "x-etsy-log", "x-etsy-reader", "x-fasting", "x-partnering"):
+        assert key in names
+    assert pa.themes_for(names["x-etsy-reader"])[0][0] == "etsyreader-plan"
+    fasting = dict(pa.EXTRAS[4][1])
+    text = pa.description(fasting, pa.themes_for(fasting["name"])[0], fasting["destination"])
+    assert "As an Amazon Associate" in text
+    assert Image.open(io.BytesIO(pa.picture("x-fasting", "Intermittent Fasting for Beginners", 1))).size == (1000, 1500)
+    assert not [t for t in pa.themes_for(names["x-gift-guide"]) if pa.in_season(t[3], datetime.date(2027, 1, 5))]
+    with pa.database() as db:
+        assert pa.choose(db, datetime.date(2027, 1, 5))[0] != "x-gift-guide"
