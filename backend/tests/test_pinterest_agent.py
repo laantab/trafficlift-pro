@@ -15,7 +15,8 @@ CHANNEL = {"id": "pin1", "service": "pinterest", "name": "laantab1", "displayNam
            "isDisconnected": False, "isLocked": False,
            "metadata": {"boards": [{"serviceId": "111", "name": "Educational Gifts for Kids"},
                                    {"serviceId": "222", "name": "Personalized Birthday & Keepsake Gifts"},
-                                   {"serviceId": "333", "name": "Last-Minute Christmas Gift Ideas"}]}}
+                                   {"serviceId": "333", "name": "Last-Minute Christmas Gift Ideas"},
+                                   {"serviceId": "444", "name": "Christmas Coloring & Reflection Journals"}]}}
 
 
 @pytest.fixture
@@ -59,7 +60,7 @@ def test_three_pins_a_day_go_to_buffer_once_each_with_search_words_and_seasonal_
     # In December the Christmas words go first and land on the Christmas board.
     seasons = {t[0]: t[3] for _, themes in pa.THEMES for t in themes}
     assert all(seasons[p["theme"]] == "christmas" for p in pins)
-    assert {p["board"] for p in pins} == {"333"}
+    assert {p["board"] for p in pins} == {"333", "444"}     # the coloring book goes to its own board
     with bp.database() as db:
         rows = [dict(r) for r in db.execute("SELECT * FROM posts WHERE source='pinagent'")]
     assert len(rows) == 3 and all(r["video_path"].endswith(".jpg") for r in rows)

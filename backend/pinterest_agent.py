@@ -84,7 +84,7 @@ THEMES = [
         ("slipper-christmas", "Christmas Gift for Him: Warm Men's Slippers", "christmas gift for men, stocking stuffer for him, winter gift", "christmas", "christmas"),
     ]),
     (r"season for everyone|coloring", [
-        ("season-coloring", "Christmas Coloring Book for Adults With Reflection Prompts", "christmas coloring pages, adult coloring book, gratitude journal", "christmas", "christmas"),
+        ("season-coloring", "Christmas Coloring Book for Adults With Reflection Prompts", "christmas coloring pages, adult coloring book, gratitude journal", "christmas", "coloring"),
     ]),
 ]
 # The two Christmas gifts come first (the owner's choice on Dec 11); every other product gets a share too.
@@ -92,7 +92,7 @@ WEIGHTS = ((r"comic", 3), (r"day i was born|newspaper", 3))
 SEASONS = {"christmas": ((11, 1), (12, 22)), "valentine": ((12, 26), (2, 12)), "mother": ((3, 25), (5, 8))}
 BOARD_WORDS = {"christmas": ("christmas", "holiday"), "valentine": ("valentine",), "birthday": ("birthday", "keepsake"),
                "kids": ("kids", "educational"), "parenting": ("parenting", "teen"), "gadget": ("gadget", "home"),
-               "gift": ("gift",)}
+               "gift": ("gift",), "coloring": ("coloring",)}
 TAGS = {"comic": "#personalizedgifts #giftsforkids", "news": "#birthdaygiftideas #uniquegifts",
         "reader": "#readingtips #parentingtips", "calm": "#parentingtips #gentleparenting",
         "digital": "#parentingteens #onlinesafety", "maya": "#kidsbooks #bedtimestories",
@@ -217,9 +217,9 @@ def description(data, theme, link):
 def board_for(boards, hint):
     """The serviceId of the board whose name best fits the theme; falls back to a gift board, then the first."""
     for word in BOARD_WORDS.get(hint, ()):
-        for board in boards:
-            if word in board["name"].lower():
-                return board["serviceId"]
+        found = [b for b in boards if word in b["name"].lower()]
+        if found:   # a gift board wins over, say, a Christmas coloring board
+            return max(found, key=lambda b: "gift" in b["name"].lower())["serviceId"]
     for board in boards:
         if "gift" in board["name"].lower():
             return board["serviceId"]
