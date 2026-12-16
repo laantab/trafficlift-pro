@@ -149,6 +149,8 @@ jobs:
           npx playwright install chromium
       - name: Verify mobile dashboard and Video Studio preserve desktop design
         run: node backend/tests/mobile_responsive_chromium.cjs
+      - name: Verify saved analytics report and CSV at phone width
+        run: node backend/tests/analytics_report_mobile_chromium.cjs
       - name: Verify lamp pin in real Chromium
         run: node backend/tests/chromium_pin.cjs
       - name: Verify pin retry, 502 and real JPEG download without rediscovery
