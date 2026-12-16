@@ -44,6 +44,7 @@ function card(post,connected){
  const box=document.createElement('section');box.className='card'+(post.status==='ready'?' ask':'');
  box.append(text('span','Post '+post.n+' · '+labels[post.status],'tag '+post.status.replace(' ','-')),text('strong',post.title,'title'),
   text('p','Answers: '+post.question,'muted'),text('p','Points to: '+post.product,'muted'));
+ if(post.status==='to write')addAssistant(box,post);
  if(post.status==='published'&&post.url){const a=text('a','See it on the website');a.href=post.url;a.target='_blank';a.rel='noopener';box.append(a)}
  if(post.status==='ready'){
   const read=text('button','Read the post','plain');read.type='button';
@@ -59,6 +60,19 @@ function card(post,connected){
   box.append(read,go);
  }
  return box;
+}
+async function assistant(path,body){const response=await fetch('/api/v1/blog-assistant/'+path,{method:body?'POST':'GET',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});const data=await response.json();if(!response.ok)throw Error(typeof data.detail==='string'?data.detail:'Could not read draft preparation.');return data}
+function addAssistant(box,post){
+ const panel=document.createElement('details');panel.append(text('summary','Research and prepare a draft · Organic Lift'));
+ panel.append(text('p','Uses the approved pilot writing and research allowances. Research excerpts are evidence to review, not a guarantee of accuracy. Nothing publishes automatically. Activate spending controls in PDF Ideas first.','muted'));
+ const main=document.createElement('input'),inside=document.createElement('input');
+ for(const [field,label] of [[main,'Main image ID from your website media library'],[inside,'Inside image ID from your website media library']]){field.type='number';field.min='1';field.setAttribute('aria-label',label);const l=text('label',label);l.append(field);panel.append(l)}
+ const rights=document.createElement('input');rights.type='checkbox';const rightsLabel=text('label',' I have rights to use these two distinct images.');rightsLabel.prepend(rights);panel.append(rightsLabel);
+ const prepare=text('button','Research and prepare draft'),history=text('button','Open quality report','plain'),result=document.createElement('div');
+ function show(job){result.replaceChildren();result.append(text('p',job.state+(job.message?' — '+job.message:'')));if(job.quality){result.append(text('h3','Quality report'),text('pre',JSON.stringify(job.quality,null,2)));}if(job.draft){const frame=document.createElement('iframe');frame.sandbox='';frame.title='Researched draft to review';frame.srcdoc=job.draft.body;result.append(frame);const review=document.createElement('input');review.type='checkbox';const l=text('label',' I checked the sources, factual claims, image relevance and rights, internal links and exact product destination.');l.prepend(review);const accept=text('button','Save reviewed draft for publishing');accept.disabled=true;review.onchange=()=>{accept.disabled=!review.checked||!job.quality.passed_structure_checks};accept.onclick=async()=>{accept.disabled=true;try{await assistant(post.n+'/'+job.id+'/accept',{});render(await api('/api/v1/blog'));say('Reviewed draft saved. Use the existing Publish button when ready.',false)}catch(e){say(e.message)}};result.append(l,accept)}}
+ prepare.onclick=async()=>{if(!rights.checked||!main.value||!inside.value){say('Select two website image IDs and confirm your rights first.');return}prepare.disabled=true;say('Researching and preparing one draft…',false);const key='blog-preparation-'+post.n;let id=localStorage.getItem(key);if(!id){id=crypto.randomUUID();localStorage.setItem(key,id)}try{show(await assistant(post.n+'/prepare',{request_id:id,main_image:Number(main.value),inside_image:Number(inside.value),image_rights_confirmed:true}));say('Inspect the saved attempt and its quality report. No post was published.',false)}catch(e){say(e.message)}};
+ history.onclick=async()=>{try{const data=await assistant(post.n+'/attempts');if(data.attempts.length)show(data.attempts[0]);else result.replaceChildren(text('p','No draft attempt yet.'))}catch(e){say(e.message)}};
+ panel.append(prepare,history,result);box.append(panel);
 }
 function render(d){
  el('app').hidden=false;

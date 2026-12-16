@@ -125,6 +125,8 @@ def _query_tavily(query: str, max_results: int) -> tuple[list[ResearchSource], l
         # One bounded retry for transient transport failure. Authentication,
         # quota and billing responses are returned without retries.
         for attempt in range(2):
+            from backend import pilot_budget
+            pilot_budget.research('product-basic-search')
             try:
                 resp = requests.post(
                     TAVILY_ENDPOINT,

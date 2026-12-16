@@ -63,6 +63,8 @@ def reddit_by_search(topic):
     """Reddit threads from the last month found through the web search, when Reddit blocks the server directly."""
     if not pdf_ideas.search_key():
         return None
+    from backend import pilot_budget
+    pilot_budget.research('trending-basic-search')
     try:
         reply = requests.post(pdf_ideas.live_research.TAVILY_ENDPOINT, timeout=(3, 12),
                               headers={"Authorization": "Bearer " + pdf_ideas.search_key()},

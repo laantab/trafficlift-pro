@@ -862,6 +862,10 @@ app.include_router(scoreboard_router)
 # Blog Writer: the plan of blog posts for keepitrealnow.com, drafts to read, one button to publish.
 from backend.blog_writer import router as blog_writer_router
 app.include_router(blog_writer_router)
+from backend.pilot_budget import router as pilot_budget_router
+app.include_router(pilot_budget_router)
+from backend.blog_assistant import router as blog_assistant_router
+app.include_router(blog_assistant_router)
 # PDF Ideas: problems people are asking about, a saved shortlist, and a PDF guide made from one.
 from backend.pdf_ideas import router as pdf_ideas_router
 app.include_router(pdf_ideas_router)

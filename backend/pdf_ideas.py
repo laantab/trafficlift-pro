@@ -123,6 +123,8 @@ def search(query, domains=None):
     """Pages for a query as title, snippet, url. With the search key: last year only, kept to the given sites."""
     if not search_key():
         return live_research.research(query, max_results=8).research_sources
+    from backend import pilot_budget
+    pilot_budget.research('pdf-basic-search')
     try:
         sent = {"query": query, "max_results": 10, "search_depth": "basic", "time_range": "year"}
         if domains:
@@ -332,7 +334,9 @@ def writer_key():
 def write_guide(problem):
     """Have the AI writer draft the guide. Raises ValueError when the draft is not usable."""
     from openai import OpenAI
-    reply = OpenAI(api_key=writer_key(), timeout=90).chat.completions.create(
+    from backend import pilot_budget
+    pilot_budget.writing(os.getenv('OPENAI_MODEL', 'gpt-4o'), problem, 4000)
+    reply = OpenAI(api_key=writer_key(), timeout=90, max_retries=0).chat.completions.create(
         model=os.getenv("OPENAI_MODEL", "gpt-4o"), temperature=0.6, max_tokens=4000,
         response_format={"type": "json_object"},
         messages=[{"role": "system", "content": (
@@ -755,6 +759,8 @@ def writer_check(request: Request):
         return {"ok": False, "why": "No OpenAI key is set."}
     from openai import OpenAI
     try:
+        from backend import pilot_budget
+        pilot_budget.writing(os.getenv('OPENAI_MODEL', 'gpt-4o'), 'Say OK', 5, 'writer-check')
         OpenAI(api_key=writer_key(), timeout=20, max_retries=0).chat.completions.create(
             model=os.getenv("OPENAI_MODEL", "gpt-4o"), max_tokens=5, messages=[{"role": "user", "content": "Say OK"}])
         return {"ok": True, "model": os.getenv("OPENAI_MODEL", "gpt-4o")}
@@ -817,6 +823,8 @@ def make_guide(idea_id: int, request: Request, payload: Optional[Guide] = None):
         if payload is None and writer_key():
             try:
                 payload = write_guide(row["problem"])
+            except HTTPException:
+                raise
             except Exception as error:
                 import logging
                 logging.getLogger(__name__).warning("PDF writer failed: %s %s", type(error).__name__,
