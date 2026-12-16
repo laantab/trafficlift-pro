@@ -92,3 +92,18 @@ def test_hosted_status_private_and_activation_same_origin(enabled, monkeypatch):
     assert response.status_code==200 and 'no-store' in response.headers['cache-control']
     token['origin']='https://trafficlift-pro.onrender.com'
     assert client.post('/api/v1/pilot-budget/activate',headers=token).status_code==200
+
+
+def test_unconfigured_research_does_not_create_storage_and_missing_active_ledger_blocks(tmp_path,monkeypatch):
+    directory=tmp_path/'not-created'
+    monkeypatch.setattr(budget.studio,'storage',lambda:directory)
+    assert budget.research() is None
+    assert not directory.exists()
+    directory.mkdir()
+    (directory/'pilot-budget-required').write_text('required')
+    with pytest.raises(HTTPException) as error:
+        budget.research()
+    assert error.value.status_code==503
+    with pytest.raises(HTTPException):
+        budget.snapshot()
+    assert not (directory/'pilot-budget.sqlite3').exists()

@@ -22,6 +22,21 @@ PERIOD = 30 * 86400
 LIMITS = {'writing': 2500, 'research': 1000}  # integer US cents; $15 stays held
 
 
+def configured():
+    directory = studio.storage()
+    present = (directory / 'pilot-budget.sqlite3').exists()
+    required = (directory / 'pilot-budget-required').exists()
+    if required and not present:
+        raise HTTPException(503, 'Pilot ledger is missing. Paid work is blocked until it is restored.')
+    if not present:
+        return False
+    with database() as db:
+        policy = db.execute('SELECT 1 FROM policy WHERE id=1').fetchone()
+    if required and not policy:
+        raise HTTPException(503, 'Pilot policy is missing. Paid work is blocked until it is restored.')
+    return policy is not None
+
+
 @contextmanager
 def database():
     directory = studio.storage()
@@ -45,6 +60,8 @@ def reserve(category, cents, operation, now=None):
     """Claim the ceiling BEFORE a provider call; concurrency/crashes cannot refund it."""
     if category not in LIMITS or type(cents) is not int or cents <= 0:
         raise ValueError('Invalid cost reservation')
+    if not configured():
+        return None
     now = time.time() if now is None else now
     with database() as db:
         policy = db.execute('SELECT enabled FROM policy WHERE id=1').fetchone()
@@ -68,9 +85,7 @@ def reserve(category, cents, operation, now=None):
 def writing(model, problem, output_tokens, operation='pdf-guide'):
     # $1 ceilings exceed the verified GPT-4o text price for these bounded inputs.
     # No tools, images, custom base URL or automatic retries are allowed.
-    with database() as db:
-        configured = db.execute('SELECT 1 FROM policy WHERE id=1').fetchone()
-    if not configured:
+    if not configured():
         return None
     if model != 'gpt-4o' or not isinstance(problem, str) or len(problem.encode('utf-8')) > 16000 or not 1 <= output_tokens <= 4000:
         raise HTTPException(402, 'This model or request has no verified pilot cost bound. No paid request was sent.')
@@ -87,6 +102,7 @@ def research(operation='basic-search'):
 
 
 def snapshot():
+    configured()  # Missing activated ledgers must not be recreated as empty budgets.
     with database() as db:
         policy = db.execute('SELECT enabled FROM policy WHERE id=1').fetchone()
         records = [dict(r) for r in db.execute('SELECT * FROM reservations ORDER BY at')]
@@ -122,6 +138,11 @@ def activate(request: Request):
     owner(request, True)
     if not START <= time.time() < END:
         raise HTTPException(409, 'Outside the approved pilot dates.')
+    directory = studio.storage()
+    if (directory / 'pilot-budget-required').exists():
+        configured()
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / 'pilot-budget-required').write_text('Organic Lift: preserve the ledger; do not reset.\n', encoding='utf-8')
     with database() as db:
         db.execute('INSERT INTO policy VALUES(1,1) ON CONFLICT(id) DO UPDATE SET enabled=1')
     return snapshot()
@@ -130,6 +151,11 @@ def activate(request: Request):
 @router.post('/pause')
 def pause(request: Request):
     owner(request, True)
+    directory = studio.storage()
+    if (directory / 'pilot-budget-required').exists():
+        configured()
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / 'pilot-budget-required').write_text('Organic Lift: preserve the ledger; do not reset.\n', encoding='utf-8')
     with database() as db:
         db.execute('INSERT INTO policy VALUES(1,0) ON CONFLICT(id) DO UPDATE SET enabled=0')
     return snapshot()
