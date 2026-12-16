@@ -103,7 +103,7 @@ async function generateReport(){
    rows.push(reportRow('TrafficLift','Product',p.name,'Tracked redirect clicks','','','','Store clicks',p.clicks,p.clicks_note||'All recorded clicks; not date-filtered'));
    rows.push(reportRow('TrafficLift','Product',p.name,'Tracked redirect clicks','','','','Store clicks (7 days)',p.week,p.clicks_note||'Rolling 7 days; not selected range'));
    rows.push(reportRow('Payhip','Product',p.name,'Recorded Payhip order messages','','','','Recorded sales',p.sales>0?p.sales:null,p.sales>0?'Recorded store sales; not campaign-attributed':'No recorded sales; complete purchase coverage not established'));
-   for(const ch of p.channels||[])rows.push(reportRow('TrafficLift','Product channel',p.name+' / '+ch.channel,'Tracked redirect clicks','','','','Store clicks',ch.clicks,'All recorded clicks; not date-filtered'));
+   for(const ch of p.channels||[])rows.push(reportRow('TrafficLift','Product channel',p.name+' / '+ch.channel,'Tracked redirect clicks','','','','Store clicks',ch.clicks,p.store && ch.link===p.store && p.clicks_note ? 'Historical TrafficLift redirects only; new clicks are reported by Amazon. This shared link does not provide a channel split.' : 'All recorded clicks; not date-filtered'));
   }
   rows.push(reportRow('Payhip','Store','Order coverage','Payhip order messages','','',d.last_order_message||'','Connection',d.orders_state,'Store records do not establish campaign attribution; check Payhip dashboard'));
   rows.push(reportRow('Amazon','Store','Order coverage','Amazon Associates / KDP','','','','Attributed purchases',null,'Product totals do not establish Amazon sales; import eligible attributed reports separately'));
