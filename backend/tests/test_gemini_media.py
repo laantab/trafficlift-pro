@@ -110,3 +110,31 @@ def test_pin_without_gemini_is_unchanged_plain(monkeypatch, tmp_path):
 def test_scene_prompt_uses_season():
     assert "Christmas" in pinterest_agent.scene_prompt("gift", "christmas")
     assert "gift ideas" in pinterest_agent.scene_prompt("gift ideas", "")
+
+
+def test_preview_is_owner_only_and_saves_nothing(monkeypatch, tmp_path):
+    from fastapi import FastAPI, HTTPException
+    from fastapi.testclient import TestClient
+    import backend.photo_video_api as pva
+    app = FastAPI()
+    app.include_router(pinterest_agent.router)
+    client = TestClient(app)
+
+    def guard(request):
+        if request.headers.get("x-owner") != "yes":
+            raise HTTPException(403)
+    monkeypatch.setattr(pva, "video_guard", guard)
+    assert client.get("/api/v1/pinterest-agent/preview.jpg").status_code == 403
+
+    photo = tmp_path / "p.jpg"
+    Image.new("RGB", (500, 500), (255, 0, 0)).save(photo)
+    monkeypatch.setattr(pinterest_agent, "photos", lambda key: [photo])
+    monkeypatch.setattr(pinterest_agent, "choose", lambda db, day: ("x", {"name": "X"}, ("t", "Headline", "gift", "", "gift")))
+    monkeypatch.setattr(pinterest_agent, "database", lambda: __import__("sqlite3").connect(":memory:"))
+    calls = []
+    back = BytesIO()
+    Image.new("RGB", (1000, 1500), (0, 0, 255)).save(back, format="JPEG")
+    monkeypatch.setattr(gemini_media, "background", lambda prompt: calls.append(1) or back.getvalue())
+    reply = client.get("/api/v1/pinterest-agent/preview.jpg", headers={"x-owner": "yes"})
+    assert reply.status_code == 200 and reply.headers["x-gemini-background"] == "yes"
+    assert len(calls) == 1      # one Gemini picture per preview, no second charge
