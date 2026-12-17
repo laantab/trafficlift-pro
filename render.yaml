@@ -39,6 +39,10 @@ services:
       # NEVER commit secrets to git.
       - key: TAVILY_API_KEY
         sync: false
+      # GEMINI_API_KEY adds Gemini voiceovers and Pinterest background scenes. When unset (or GEMINI_MEDIA=off)
+      # the free Kokoro voice and plain backgrounds are used. NEVER commit secrets to git.
+      - key: GEMINI_API_KEY
+        sync: false
     disk:                  # 1 GB persistent disk for SQLite + any uploaded assets
       name: trafficlift-data
       mountPath: /var/data

@@ -1,0 +1,97 @@
+"""Google Gemini pictures and voiceovers, used only when GEMINI_API_KEY is set.
+
+Two helpers, both of which return None on any problem (no key, free-tier limit, network error, odd reply)
+so the existing free tools keep working:
+
+* background(prompt)  -> JPEG bytes of a scene with NO product in it. The product's own photo is always
+  pasted on top by the caller, so a pin never shows an AI-made copy of the product.
+* speech(lines)       -> (list of float32 arrays, 24000) — one clip per line, in one Gemini voice.
+  All or nothing: if any line fails, None, and the caller uses the Kokoro voice for every line.
+
+Set GEMINI_MEDIA=off to switch both off without removing the key. Model names can be changed with
+GEMINI_IMAGE_MODEL and GEMINI_TTS_MODEL if Google renames them.
+"""
+from __future__ import annotations
+
+import base64
+import logging
+import os
+from io import BytesIO
+
+log = logging.getLogger(__name__)
+API = "https://generativelanguage.googleapis.com/v1beta/models/%s:generateContent"
+RATE = 24000
+
+
+def key() -> str:
+    if os.getenv("GEMINI_MEDIA", "").strip().lower() in {"off", "0", "false", "no"}:
+        return ""
+    return os.getenv("GEMINI_API_KEY", "").strip()
+
+
+def _ask(model: str, body: dict, timeout: float):
+    import httpx
+    reply = httpx.post(API % model, json=body, timeout=timeout,
+                       headers={"x-goog-api-key": key(), "Content-Type": "application/json"})
+    if reply.status_code != 200:
+        log.warning("Gemini %s answered %s: %s", model, reply.status_code, reply.text[:200])
+        return None
+    for candidate in reply.json().get("candidates") or []:
+        for part in (candidate.get("content") or {}).get("parts") or []:
+            data = part.get("inlineData") or part.get("inline_data")
+            if data and data.get("data"):
+                return base64.b64decode(data["data"]), data.get("mimeType") or data.get("mime_type") or ""
+    log.warning("Gemini %s sent no picture or sound", model)
+    return None
+
+
+def background(prompt: str, size=(1000, 1500)) -> bytes | None:
+    """A product-free background scene, cropped to size. None when Gemini is off or fails."""
+    if not key():
+        return None
+    model = os.getenv("GEMINI_IMAGE_MODEL", "gemini-2.5-flash-image")
+    text = (prompt + ". Soft, bright, inviting lifestyle photograph used as a background. Leave the middle "
+            "of the picture calm and uncluttered. No people's faces, no products, no packaging, no text, "
+            "no letters, no logos, no watermarks.")
+    try:
+        found = _ask(model, {"contents": [{"parts": [{"text": text}]}],
+                             "generationConfig": {"responseModalities": ["IMAGE"],
+                                                  "imageConfig": {"aspectRatio": "2:3"}}}, 90)
+        if not found:
+            return None
+        from PIL import Image, ImageOps
+        with Image.open(BytesIO(found[0])) as picture:
+            picture = ImageOps.fit(picture.convert("RGB"), size, Image.Resampling.LANCZOS)
+            out = BytesIO()
+            picture.save(out, format="JPEG", quality=90)
+            return out.getvalue()
+    except Exception:
+        log.exception("Gemini background failed; using the plain background")
+        return None
+
+
+def speech(lines: list[str], voice: str | None = None):
+    """One Gemini voice clip per line, or None so the caller falls back to Kokoro for every line."""
+    if not key() or not lines:
+        return None
+    model = os.getenv("GEMINI_TTS_MODEL", "gemini-2.5-flash-preview-tts")
+    voice = voice or os.getenv("GEMINI_VOICE", "Kore")
+    try:
+        import numpy as np
+        clips = []
+        for line in lines:
+            found = _ask(model, {
+                "contents": [{"parts": [{"text": "Say in a warm, upbeat, friendly voice: " + line}]}],
+                "generationConfig": {"responseModalities": ["AUDIO"], "speechConfig": {
+                    "voiceConfig": {"prebuiltVoiceConfig": {"voiceName": voice}}}}}, 60)
+            if not found:
+                return None
+            pcm = np.frombuffer(found[0], dtype="<i2").astype(np.float32) / 32768.0
+            if pcm.size < RATE // 4 or float(np.abs(pcm).max()) < 0.01:
+                log.warning("Gemini voice clip was empty or silent; using Kokoro")
+                return None
+            clips.append(pcm)
+        return clips, RATE
+    except Exception:
+        log.exception("Gemini voice failed; using Kokoro")
+        return None
