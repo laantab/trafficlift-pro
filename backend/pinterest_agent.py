@@ -345,7 +345,7 @@ def scene_prompt(words, season):
     return mood or ("a warm, tidy home setting that suits: " + words)
 
 
-def picture(key, headline, seed, scene=""):
+def picture(key, headline, seed, scene="", made=None):
     """A 1000 x 1500 pin: the headline on a solid band, the product's own photo, the shop address.
 
     With a Gemini key, the area behind the product's own photo is a fitting AI scene; the product photo
@@ -353,8 +353,9 @@ def picture(key, headline, seed, scene=""):
     from PIL import Image, ImageDraw, ImageOps
     canvas = Image.new("RGB", (1000, 1500), CREAM)
     if scene:
-        from backend import gemini_media
-        made = gemini_media.background(scene)
+        if made is None:
+            from backend import gemini_media
+            made = gemini_media.background(scene)
         if made:
             with Image.open(BytesIO(made)) as back:
                 canvas.paste(back.convert("RGB").resize((1000, 1500)))
@@ -574,6 +575,24 @@ def pin_art(name: str):
     if not path.is_file():
         raise HTTPException(404)
     return Response(path.read_bytes(), media_type="image/jpeg", headers={"Cache-Control": "public, max-age=86400"})
+
+
+@router.get("/api/v1/pinterest-agent/preview.jpg")
+def preview(request: Request):
+    """Owner-only sample of the next pin, made now and shown only to the owner. Nothing is saved or posted."""
+    from backend.photo_video_api import video_guard
+    from backend import gemini_media
+    video_guard(request)
+    day = now_here().date()
+    with closing(database()) as db:
+        picked = choose(db, day)
+    if not picked:
+        raise HTTPException(404, "No product is due for a pin.")
+    key, data, theme = picked
+    made = gemini_media.background(scene_prompt(theme[2], theme[3])) or b""
+    jpeg = picture(key, theme[1], secrets.randbelow(1 << 30), "preview", made)
+    return Response(jpeg, media_type="image/jpeg",
+                    headers={"Cache-Control": "no-store", "X-Gemini-Background": "yes" if made else "no"})
 
 
 class Switch(BaseModel):
