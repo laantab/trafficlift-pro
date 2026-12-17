@@ -336,17 +336,38 @@ def font(size):
     return ImageFont.load_default(size=size)
 
 
-def picture(key, headline, seed):
-    """A 1000 x 1500 pin: the headline on a solid band, the product's own photo, the shop address."""
+def scene_prompt(words, season):
+    """What the Gemini background shows: a setting that fits the search theme, never the product."""
+    mood = {"christmas": "a cozy Christmas living room with a tree, warm lights and wrapped gifts",
+            "valentine": "a soft Valentine's Day table with pink and red hearts and flowers",
+            "mother": "a bright Mother's Day breakfast table with spring flowers",
+            "father": "a relaxed Father's Day den with warm wood and coffee"}.get(season or "", "")
+    return mood or ("a warm, tidy home setting that suits: " + words)
+
+
+def picture(key, headline, seed, scene=""):
+    """A 1000 x 1500 pin: the headline on a solid band, the product's own photo, the shop address.
+
+    With a Gemini key, the area behind the product's own photo is a fitting AI scene; the product photo
+    itself is never AI-made."""
     from PIL import Image, ImageDraw, ImageOps
     canvas = Image.new("RGB", (1000, 1500), CREAM)
+    if scene:
+        from backend import gemini_media
+        made = gemini_media.background(scene)
+        if made:
+            with Image.open(BytesIO(made)) as back:
+                canvas.paste(back.convert("RGB").resize((1000, 1500)))
     draw = ImageDraw.Draw(canvas)
     pool = photos(key)
     if pool:
         with Image.open(pool[seed % len(pool)]) as photo:
             photo = ImageOps.exif_transpose(photo).convert("RGB")
-            photo.thumbnail((900, 930), Image.Resampling.LANCZOS)
-            canvas.paste(photo, ((1000 - photo.width) // 2, 460 + (930 - photo.height) // 2))
+            photo.thumbnail((860, 890), Image.Resampling.LANCZOS)
+            left, top = (1000 - photo.width) // 2, 460 + (930 - photo.height) // 2
+            if scene:   # a white frame keeps the real product clear against the scene
+                draw.rectangle((left - 14, top - 14, left + photo.width + 14, top + photo.height + 14), fill="white")
+            canvas.paste(photo, (left, top))
     else:   # no picture could be fetched: the pin still carries the shop address and the headline
         draw.multiline_text((500, 925), textwrap.fill("See it at keepitrealnow.com", 18), font=font(64),
                             fill=GREEN, anchor="mm", align="center", spacing=12)
@@ -386,7 +407,7 @@ def make_pin(db, day, slot, channel):
     link = theme_link(data, theme)
     seed = int(hashlib.sha256(pin.encode()).hexdigest(), 16)
     path = folder() / (pin + ".jpg")
-    path.write_bytes(picture(key, theme[1], seed))
+    path.write_bytes(picture(key, theme[1], seed, scene_prompt(theme[2], theme[3])))
     boards = ((channel.get("metadata") or {}).get("boards")) or []
     board = board_for(boards, theme[4])
     db.execute("INSERT INTO pin_agent_pins VALUES (?,?,?,?,?,?,?,?,?)",

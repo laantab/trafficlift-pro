@@ -1,4 +1,4 @@
-"""Owned CPU photo-ad compositor. No provider calls; dependencies load on demand."""
+"""Owned CPU photo-ad compositor. Optional Gemini voice (GEMINI_API_KEY), else local Kokoro; dependencies load on demand."""
 from pathlib import Path
 import json, os, shutil, subprocess, math, bisect
 from backend.sales_script import build_sales_plan, creative_copy_gate, marketing_readiness_gate
@@ -281,16 +281,23 @@ def render(image_path, directory, name, benefit, destination, seconds, style, pr
         return lines
     title_lines=wrap(sales_plan['product'],52)
     if len(title_lines)>3: raise ValueError('Product name is too long. Shorten it before rendering.')
-    options=ort.SessionOptions();options.intra_op_num_threads=4;options.inter_op_num_threads=1
-    engine=Kokoro.from_session(ort.InferenceSession(str(model),sess_options=options,providers=['CPUExecutionProvider']),str(voices))
     phrases=sales_plan['phrases']
     (root/'sales_script.json').write_text(json.dumps(sales_plan,indent=2),encoding='utf-8')
     progress('Making video — recording narration')
-    clips=[];rate=24000
-    for phrase in phrases:
-        # Expand measurement abbreviations for TTS only; preserve on-screen text.
-        spoken = normalize_narration_measurements(phrase)
-        audio,rate=engine.create(spoken,voice='af_heart',speed=1.08,lang='en-us');clips.append(audio)
+    # Expand measurement abbreviations for TTS only; preserve on-screen text.
+    spoken_lines=[normalize_narration_measurements(phrase) for phrase in phrases]
+    # A Gemini voice when GEMINI_API_KEY is set; otherwise, or on any failure, the free Kokoro voice.
+    from backend import gemini_media
+    gemini=gemini_media.speech(spoken_lines)
+    if gemini:
+        clips,rate=gemini
+    else:
+        options=ort.SessionOptions();options.intra_op_num_threads=4;options.inter_op_num_threads=1
+        engine=Kokoro.from_session(ort.InferenceSession(str(model),sess_options=options,providers=['CPUExecutionProvider']),str(voices))
+        clips=[];rate=24000
+        for spoken in spoken_lines:
+            audio,rate=engine.create(spoken,voice='af_heart',speed=1.08,lang='en-us');clips.append(audio)
+    (root/'voice_source.txt').write_text('gemini' if gemini else 'kokoro',encoding='utf-8')
     lengths=[len(a)/rate for a in clips]
     # Use every recorded phrase. Natural length replaces long silent holds
     # and can extend the requested target instead of cutting the sales script.
