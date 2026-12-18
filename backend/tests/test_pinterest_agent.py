@@ -167,3 +167,13 @@ def test_extra_items_get_their_own_search_words_and_the_gift_guide_stops_after_c
     assert not [t for t in pa.themes_for(names["x-gift-guide"]) if pa.in_season(t[3], datetime.date(2027, 1, 5))]
     with pa.database() as db:
         assert pa.choose(db, datetime.date(2027, 1, 5))[0] != "x-gift-guide"
+
+
+def test_day_we_met_gets_its_own_love_story_themes(site, monkeypatch):
+    monkeypatch.setattr(pa, "extra_photos", lambda key, urls: [])
+    names = {key: data["name"] for key, data in pa.products()}
+    assert "x-etsy-met" in names
+    themes = pa.themes_for(names["x-etsy-met"])
+    assert themes[0][0].startswith("met-")
+    assert pa.weight(names["x-etsy-met"], datetime.date(2027, 1, 10)) == 3
+    assert [t for t in themes if t[3] == "valentine" and pa.in_season(t[3], datetime.date(2027, 1, 10))]

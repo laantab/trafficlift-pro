@@ -53,6 +53,13 @@ THEMES = [
         ("comic-valentine", "Valentine's Day Gift for Kids They Will Keep", "valentines gift for kids, personalized valentine, keepsake for kids", "valentine", "valentine"),
         ("comic-birthday", "Unique Birthday Gift Idea for Kids", "birthday gift for kids, personalized birthday present, custom comic", "", "birthday"),
     ]),
+    (r"day we met", [
+        ("met-valentine", "Valentine's Gift for Him or Her: The Day You Met, as a Newspaper", "valentines gift for him, valentines gift for her, personalized valentine gift", "valentine", "valentine"),
+        ("met-boyfriend", "Unique Valentine's Gift for Boyfriend or Husband", "valentines gift for boyfriend, gift for husband, romantic keepsake", "valentine", "valentine"),
+        ("met-photo", "Your Love Story on a Vintage Front Page, With Your Photo", "custom photo gift, love story print, couples gift idea", "", "gift"),
+        ("met-anniversary", "Anniversary Gift Idea: The News the Day You Met", "anniversary gift for him, anniversary gift for her, how we met gift", "", "gift"),
+        ("met-girlfriend", "Thoughtful Gift for Girlfriend or Wife (Print at Home)", "gift for girlfriend, gift for wife, printable romantic gift", "", "gift"),
+    ]),
     (r"day i was born|newspaper|front page", [
         ("news-born", "What Happened the Day You Were Born? See the Front Page", "what happened the day i was born, birthday newspaper, vintage front page", "", "birthday"),
         ("news-60th", "60th Birthday Gift Idea: The News From Their Birth Day", "60th birthday gift, 70th birthday gift, milestone birthday idea", "", "birthday"),
@@ -118,10 +125,11 @@ THEMES = [
 # Until Christmas the two Christmas gifts come first (the owner's choice on Dec 11) and the gift guide, whose
 # Amazon links count toward the 3-sales goal, comes next. The PDF parenting guides get a bigger share all
 # year, since parenting tips are searched on Pinterest all year (the owner's choice on Dec 16).
-WEIGHTS = ((r"comic", 3), (r"day i was born|newspaper", 3), (r"gift guide", 2), (r"raising a reader|stop losing it", 2))
-WEIGHTS_AFTER_CHRISTMAS = ((r"comic", 2), (r"day i was born|newspaper", 2), (r"raising a reader|stop losing it", 2))
+WEIGHTS = ((r"day we met", 2), (r"comic", 3), (r"day i was born|newspaper", 3), (r"gift guide", 2), (r"raising a reader|stop losing it", 2))
+WEIGHTS_AFTER_CHRISTMAS = ((r"day we met", 3), (r"comic", 2), (r"day i was born|newspaper", 2), (r"raising a reader|stop losing it", 2))
 
-# Things sold outside TrafficLift's saved products: the gift guide post, Etsy printables and two books.
+# Things sold outside TrafficLift's saved products: the gift guide post, Etsy printables and two books,
+# and (Dec 18) The Day We Met newspaper on Etsy, pinned most from Dec 26 to Valentine's Day.
 # Each has its own store page, a picture to put on the pin, and its own search words (Dec 16).
 ETSY = "https://i.etsystatic.com/67270499/r/il/%s/il_fullxfull.%s.jpg"
 EXTRAS = [
@@ -151,6 +159,10 @@ EXTRAS = [
                       "feature": "How parents and schools can work together on online problems"},
      ["https://keepitrealnow.com/wp-content/uploads/2026/12/Partnering-with-Schools-Cover-Option-2-1600x2473-1.jpg",
       "https://keepitrealnow.com/wp-content/uploads/2026/12/Partnering-with-Schools-Cover-Option-2-1600x2473-1-663x1024.jpg"]),
+    ("x-etsy-met", {"name": "The Day We Met Newspaper (Etsy)",
+                    "destination": "https://www.etsy.com/listing/4643514594/the-day-we-met-newspaper-personalized",
+                    "feature": "A vintage newspaper front page about the day you met, with your own photo"},
+     [ETSY % ("0979d4/9111625043", "9111625043_l8g8"), ETSY % ("eea8ed/9111625031", "9111625031_sy1g")]),
 ]
 SEASONS = {"christmas": ((11, 1), (12, 22)), "valentine": ((12, 26), (2, 12)), "mother": ((3, 25), (5, 8))}
 BOARD_WORDS = {"christmas": ("christmas", "holiday"), "valentine": ("valentine",), "birthday": ("birthday", "keepsake"),
@@ -161,7 +173,7 @@ TAGS = {"comic": "#personalizedgifts #giftsforkids", "news": "#birthdaygiftideas
         "digital": "#parentingteens #onlinesafety", "maya": "#kidsbooks #bedtimestories",
         "slipper": "#giftsforhim #giftsfordad", "season": "#christmascoloring #adultcoloring", "wire": "#diyhome #homeimprovement", "guide": "#christmasgiftideas #giftguide",
         "kit": "#parentingtips #printables", "log": "#readinglog #printables", "etsyreader": "#readingtips #printables",
-        "fasting": "#intermittentfasting #healthyhabits", "partner": "#parentingtips #digitalparenting"}
+        "fasting": "#intermittentfasting #healthyhabits", "met": "#valentinesgift #anniversarygift", "partner": "#parentingtips #digitalparenting"}
 
 
 def database():
