@@ -133,6 +133,8 @@ NEXT_UP = [
      "Follow for more tips to get kids reading."),
     (("parenting in a digital age",), "Do you know who your teen is texting right now?", "Who Is It?",
      "Follow so you stay one step ahead of their phone."),
+    (("misenware",), "Did you know these steel containers can go in the microwave?", "Metal? Microwave?",
+     "Follow for kitchen upgrades worth the money."),
     (("fasting",), "The one mistake most people make on their first fast.", "First Fast",
      "Follow for simple healthy habits that stick."),
 ]
