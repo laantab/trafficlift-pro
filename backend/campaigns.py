@@ -110,6 +110,54 @@ CHRISTMAS_OPENINGS = {
 }
 
 
+# Next-up openings and closings (set Dec 18 2026 from the "ghost influencer" TikTok lesson: copy a hook
+# that already works, and end every video with a reason to follow). Each product that matches runs its
+# lines here first, once each, before its usual openings take their turns again.
+# Each is (words found in the product's name, spoken hook, cover cue, follow line added to the closing).
+NEXT_UP = [
+    (("day i was born",), "Did you see what happened the day you were born?", "Your Front Page",
+     "Follow for more last-minute gifts."),
+    (("day i was born",), "This is the gift Grandma will cry over, and you print it at home tonight.", "Print Tonight",
+     "Follow so you never run out of gift ideas."),
+    (("comic book creator",), "Your kid can be the hero of their own comic book.", "Your Kid Stars",
+     "Follow for more gifts kids actually remember."),
+    (("comic book creator",), "Still need a gift that doesn't need shipping?", "No Shipping",
+     "Follow for gifts you can still get before Christmas."),
+    (("sealer",), "Did you see the price on this vacuum sealer?", "See The Price",
+     "Follow for one money-saving gadget every day."),
+    (("freezer", "broth"), "Stop throwing away leftover broth.", "Save Your Broth",
+     "Follow for kitchen hacks that save you money."),
+    (("stop losing it",), "If you yell at your kids and feel bad after, watch this.", "Stop Yelling",
+     "Follow for one calm-parenting tip a day."),
+    (("reader", "to read", "reading"), "Your 9-year-old hates reading? Try this tonight.", "Try Tonight",
+     "Follow for more tips to get kids reading."),
+    (("parenting in a digital age",), "Do you know who your teen is texting right now?", "Who Is It?",
+     "Follow so you stay one step ahead of their phone."),
+    (("fasting",), "The one mistake most people make on their first fast.", "First Fast",
+     "Follow for simple healthy habits that stick."),
+]
+
+
+def next_up(product, used_hooks):
+    """The first next-up (hook, cover, follow) for this product that no earlier video of it has spoken, or None."""
+    name = str(product.get("name", "")).casefold()
+    used = {str(h).strip().casefold() for h in used_hooks}
+    for words, hook, cover, follow in NEXT_UP:
+        if any(w in name for w in words) and hook.casefold() not in used:
+            return hook, cover, follow
+    return None
+
+
+def with_next_up(product, lines, used_hooks):
+    """Swap in this product's next-up opening and add its follow line to the closing. Returns (product, lines)."""
+    chosen = next_up(product, used_hooks)
+    if not chosen:
+        return product, lines
+    hook, cover, follow = chosen
+    lines = [hook, *lines[1:-1], lines[-1].rstrip() + " " + follow]
+    return {**product, "cover_text": cover, "next_up": True, "follow_line": follow}, lines
+
+
 def in_christmas_season(today=None):
     today = today or datetime.date.today()
     return (today.month == 11) or (today.month == 12 and today.day <= 25)
@@ -223,13 +271,14 @@ def posts(product, lines):
     hook, detail = lines[0], product["feature"].rstrip(".")
     disclosure = "I earn a commission through this link. " if product["affiliate"] else ""
     short = shorts_package(product, lines)
+    follow = (" " + product["follow_line"]) if product.get("follow_line") else ""
     if product.get("story"):
         copy = short["title"] + "\n\n" + short["description"]
         return {network: copy for network in ("youtube-shorts", "instagram-reels", "tiktok", "facebook-reels", "linkedin")}
     return {
         "youtube-shorts": short["title"] + "\n\n" + short["description"],
-        "instagram-reels": f"{hook}\n\n{disclosure}A closer look inside {name}. {detail.capitalize()}.\n{link}",
-        "tiktok": f"{disclosure}{hook} {name} • {detail}.\n{link}",
+        "instagram-reels": f"{hook}\n\n{disclosure}A closer look inside {name}. {detail.capitalize()}.{follow}\n{link}",
+        "tiktok": f"{disclosure}{hook} {name} • {detail}.{follow}\n{link}",
         "facebook-reels": f"{disclosure}{hook}\n\nTake a closer look at {name} in this reel. {lines[-1]}\n{link}",
         "linkedin": f"{disclosure}One detail worth a closer look in {name} is {detail}. This short demonstration shows it in context.\n{link}",
     }

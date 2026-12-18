@@ -147,7 +147,7 @@ def save_product(product: Product, request: Request):
 def build(job, product, images, lines, holiday=False):
     try:
         from backend.campaigns import own_hooks
-        if not holiday and not product.get("story") and not own_hooks(product):
+        if not holiday and not product.get("story") and not product.get("next_up") and not own_hooks(product):
             from backend import hook_check, viral_hooks
             # The built-in opening is checked before the video is made. A stronger written one replaces it.
             written = viral_hooks.write(product, earlier_hooks(job))
@@ -193,6 +193,26 @@ def titled_product(title):
         return row[0] if row else None
     except Exception:
         return None
+
+
+def spoken_next_up(key):
+    """Next-up openings this product has already used. Kept after old videos are cleared, so each runs once."""
+    try:
+        with closing(database()) as db:
+            db.execute("CREATE TABLE IF NOT EXISTS next_up_used (product TEXT NOT NULL, hook TEXT NOT NULL)")
+            return [r[0] for r in db.execute("SELECT hook FROM next_up_used WHERE product=?", (key,))]
+    except Exception:
+        log.exception("Could not read the next-up openings already used")
+        return []
+
+
+def remember_next_up(key, hook):
+    try:
+        with closing(database()) as db, db:
+            db.execute("CREATE TABLE IF NOT EXISTS next_up_used (product TEXT NOT NULL, hook TEXT NOT NULL)")
+            db.execute("INSERT INTO next_up_used VALUES (?,?)", (key, hook))
+    except Exception:
+        log.exception("Could not note a next-up opening")
 
 
 def earlier_hooks(job):
@@ -299,7 +319,14 @@ def launch(key, job, rotate=False, story=None):
                 # YouTube does not refuse it as a copy of one already posted.
                 images = picture_order(images, ad_agent.times_run(key, variant))
                 ad_agent.record_launch(job, key, variant)
-            threading.Thread(target=build,args=(job,product,images,lines if story else plan(product,variant,holiday),holiday),daemon=True).start()
+            if not story:
+                lines = plan(product, variant, holiday)
+                if not holiday:
+                    from backend.campaigns import with_next_up
+                    product, lines = with_next_up(product, lines, earlier_hooks(job) + spoken_next_up(key))
+                    if product.get("next_up"):
+                        remember_next_up(key, lines[0])
+            threading.Thread(target=build,args=(job,product,images,lines,holiday),daemon=True).start()
         except Exception:
             render_lock.release()
             raise
