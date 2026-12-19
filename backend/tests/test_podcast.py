@@ -219,3 +219,17 @@ def test_jobs_cut_off_by_a_server_restart_can_be_started_again(owner, sound, mon
         assert owner.post("/api/v1/podcast/episodes/%s/video" % eid).status_code == 409
     finally:
         podcast.running.discard((eid, "video"))
+
+
+def test_whole_episode_can_be_posted_again_to_another_channel(owner, sound, monkeypatch):
+    eid = episode(owner, sound)
+    owner.post("/api/v1/podcast/episodes/%s/video" % eid, json={})
+    wait(owner, lambda ep: ep["video"] == "ready")
+    queued = []
+    monkeypatch.setattr(podcast, "queue_youtube", lambda *a: queued.append(a) or "job%d" % len(queued))
+    monkeypatch.setattr(podcast, "youtube_state", lambda job: {"state": "queued"} if job else None)
+    url = "/api/v1/podcast/episodes/%s/youtube" % eid
+    assert owner.post(url, json={"channel": "owner", "confirm": True}).status_code == 200
+    assert owner.post(url, json={"channel": "tips", "confirm": True}).status_code == 409
+    assert owner.post(url, json={"channel": "tips", "confirm": True, "again": True}).status_code == 200
+    assert [a[4] for a in queued] == ["owner", "tips"]

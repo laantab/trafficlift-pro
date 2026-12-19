@@ -429,6 +429,7 @@ class Episode(BaseModel):
 class Channel(BaseModel):
     channel: Literal["owner", "tips"] = "tips"
     confirm: Literal[True]
+    again: bool = False     # post once more (e.g. YouTube removed the first upload), to the chosen channel
 
 
 def owner_view(row):
@@ -882,7 +883,7 @@ def queue_youtube(source, episode_id, title, description, slot, short, identifie
 def video_to_youtube(episode_id: str, payload: Channel, request: Request):
     studio.video_guard(request)
     row = ready_row(episode_id)
-    if row["youtube"]:
+    if row["youtube"] and not payload.again:
         raise HTTPException(409, "This episode is already on its way to YouTube.")
     source = folder(episode_id) / "video.mp4"
     if row["video"] != "ready" or not source.exists():
