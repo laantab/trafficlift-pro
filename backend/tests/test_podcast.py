@@ -170,3 +170,31 @@ def test_cover_must_be_big_enough_and_show_details_save(owner):
     assert data["show"]["category"] == "Self-Improvement"
     assert 'text="Education"><itunes:category text="Self-Improvement"' in owner.get("/podcast/feed.xml").text
     assert "open.spotify.com/show/abc" in owner.get("/podcast").text
+
+
+def test_episode_made_from_a_written_script(owner, monkeypatch):
+    from backend import gemini_media
+    calls = []
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+
+    def fake_ask(model, body, timeout):
+        calls.append(body["generationConfig"]["speechConfig"])
+        return b"\x10\x00" * 24000 * 20, "audio/L16;rate=24000"   # 20 seconds of quiet sound per part
+    monkeypatch.setattr(gemini_media, "_ask", fake_ask)
+    script = "# Title\n\n" + "\n".join("**DANA:** %s\n\n**MARCUS:** %s" % ("word " * 60, "word " * 60) for _ in range(6))
+    made = owner.post("/api/v1/podcast/episodes", json={"title": "AI Is Changing the Economy", "description": NOTES}).json()
+    assert owner.post("/api/v1/podcast/episodes/%s/script" % made["id"], json={"script": "no speakers here " * 20}).status_code == 422
+    reply = owner.post("/api/v1/podcast/episodes/%s/script" % made["id"], json={"script": script})
+    assert reply.status_code == 200, reply.text
+    data = wait(owner, lambda ep: ep["status"] in ("ready", "failed"))
+    ep = data["episodes"][0]
+    assert ep["status"] == "ready", ep
+    assert len(calls) == 2   # 720 words split into two Gemini calls
+    names = [c["speaker"] for c in calls[0]["multiSpeakerVoiceConfig"]["speakerVoiceConfigs"]]
+    assert names == ["Dana", "Marcus"]
+    assert ep["seconds"] > 30
+
+
+def test_script_lines_skip_headings_and_notes():
+    lines = podcast.script_lines("## Segment 1\n**DANA:** Hi there.\nNote: read slowly\nMARCUS: Hello!\n*plain text*")
+    assert lines[0] == ("Dana", "Hi there.") and lines[-1] == ("Marcus", "Hello!")

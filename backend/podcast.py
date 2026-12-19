@@ -560,6 +560,121 @@ async def upload_sound(episode_id: str, request: Request):
     return overview()
 
 
+# ---------------------------------------------------------------- episode from a written script
+
+SPEAKER_LINE = re.compile(r"^\s*\**\s*([A-Z][A-Za-z .'-]{0,30}?)\s*\**\s*:\s*\**\s*(.+)$")
+VOICES = ("Charon", "Kore", "Puck", "Aoede")   # Gemini voices given to the hosts in the order they first speak
+CHUNK_WORDS = 380                              # each Gemini call reads about this much, so no call runs too long
+
+
+class Script(BaseModel):
+    script: str = Field(min_length=200, max_length=60000)
+
+
+def script_lines(text):
+    """[(speaker, words), ...] from lines like 'DANA: Hello' or '**DANA:** Hello'. Headings and notes are skipped."""
+    lines = []
+    for raw in text.splitlines():
+        found = SPEAKER_LINE.match(raw.replace("**", ""))
+        if found and found.group(2).strip():
+            lines.append((found.group(1).strip().title(), re.sub(r"[*_]+", "", found.group(2)).strip()))
+    return lines
+
+
+def script_chunks(lines):
+    chunks, current, words = [], [], 0
+    for speaker, said in lines:
+        if current and words + len(said.split()) > CHUNK_WORDS:
+            chunks.append(current)
+            current, words = [], 0
+        current.append((speaker, said))
+        words += len(said.split())
+    if current:
+        chunks.append(current)
+    return chunks
+
+
+def speak_chunk(chunk, voices):
+    """One stretch of the conversation as raw 24 kHz mono 16-bit sound from Gemini, or None."""
+    from backend import gemini_media
+    names = list(dict.fromkeys(speaker for speaker, _ in chunk))
+    text = "\n".join("%s: %s" % line for line in chunk)
+    prompt = ("Read this podcast conversation aloud. Sound like two friendly, relaxed podcast hosts talking "
+              "naturally, warm and clear, at an easy pace:\n\n" + text)
+    if len(names) == 1:
+        speech = {"voiceConfig": {"prebuiltVoiceConfig": {"voiceName": voices[names[0]]}}}
+    else:
+        speech = {"multiSpeakerVoiceConfig": {"speakerVoiceConfigs": [
+            {"speaker": name, "voiceConfig": {"prebuiltVoiceConfig": {"voiceName": voices[name]}}} for name in names]}}
+    model = os.getenv("GEMINI_TTS_MODEL", "gemini-2.5-flash-preview-tts")
+    for _ in range(3):
+        found = gemini_media._ask(model, {"contents": [{"parts": [{"text": prompt}]}], "generationConfig": {
+            "responseModalities": ["AUDIO"], "speechConfig": speech}}, 300)
+        if found and len(found[0]) > 48000:
+            return found[0]
+        time.sleep(5)
+    return None
+
+
+def make_from_script(episode_id, text):
+    import wave
+    path = folder(episode_id)
+    try:
+        lines = script_lines(text)
+        speakers = list(dict.fromkeys(speaker for speaker, _ in lines))
+        if not lines or len(speakers) > len(VOICES):
+            raise ValueError("Write the script as lines like 'DANA: ...' with no more than four hosts.")
+        voices = dict(zip(speakers, VOICES))
+        chunks = script_chunks(lines)
+        parts = []
+        for number, chunk in enumerate(chunks, 1):
+            update(episode_id, problem="Recording part %d of %d…" % (number, len(chunks)))
+            pcm = speak_chunk(chunk, voices)
+            if pcm is None:
+                raise RuntimeError("Gemini did not return the voices for part %d." % number)
+            part = path / ("part-%03d.wav" % number)
+            with wave.open(str(part), "wb") as out:
+                out.setnchannels(1)
+                out.setsampwidth(2)
+                out.setframerate(24000)
+                out.writeframes(pcm + b"\x00\x00" * 12000)   # half a second between parts
+            parts.append(part)
+        listing = path / "parts.txt"
+        listing.write_text("".join("file '%s'\n" % p.name for p in parts))
+        joined = path / ("upload-" + uuid.uuid4().hex + ".wav")
+        run("-f", "concat", "-safe", "0", "-i", listing, "-c", "copy", joined)
+        for p in parts:
+            p.unlink(missing_ok=True)
+        listing.unlink(missing_ok=True)
+        (path / "script.txt").write_text(text)
+        update(episode_id, problem="")
+        convert(episode_id, joined)
+    except ValueError as exc:
+        update(episode_id, status="failed", problem=str(exc))
+    except Exception as exc:
+        log.exception("Podcast episode could not be made from the script")
+        update(episode_id, status="failed",
+               problem=str(exc) if isinstance(exc, RuntimeError) else "The voices could not be made. Try again.")
+
+
+@router.post("/api/v1/podcast/episodes/{episode_id}/script")
+def episode_from_script(episode_id: str, payload: Script, request: Request):
+    """Turn a written two-host script into the episode's sound with Gemini voices (uses the paid Gemini key)."""
+    studio.video_guard(request)
+    from backend import gemini_media
+    if not gemini_media.key():
+        raise HTTPException(409, "Add your Gemini key in Render first.")
+    with closing(database()) as db:
+        row = find(db, episode_id)
+    if row["status"] not in ("waiting", "failed"):
+        raise HTTPException(409, "This episode already has its sound.")
+    if not script_lines(payload.script):
+        raise HTTPException(422, "Write the script as lines like 'DANA: ...' and 'MARCUS: ...'.")
+    update(episode_id, status="processing", problem="Getting ready to record…", ai_voices=1)
+    background(make_from_script, episode_id, payload.script)
+    return overview()
+
+
 @router.post("/api/v1/podcast/episodes/{episode_id}")
 def edit_episode(episode_id: str, payload: Episode, request: Request):
     studio.video_guard(request)

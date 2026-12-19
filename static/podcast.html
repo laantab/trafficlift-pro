@@ -34,6 +34,8 @@ progress{width:100%;height:14px}[hidden]{display:none!important}
  <label><input id="ai" type="checkbox" checked> The voices are AI-made (NotebookLM). This adds one honest line to every description.</label><br>
  <label for="file"><strong>Sound file</strong> <span class="muted">(.m4a, .mp3 or .wav, up to 300 MB)</span></label><br>
  <input id="file" type="file" accept="audio/*,.m4a,.mp3,.wav">
+ <label for="script" style="display:block;margin-top:12px">Or paste a written script (lines like <b>DANA:</b> ... and <b>MARCUS:</b> ...). TrafficLift records it with Gemini voices. Uses your paid Gemini key, usually under $1 per episode.</label>
+ <textarea id="script" style="min-height:120px" placeholder="DANA: Welcome to the show...&#10;MARCUS: Thanks, Dana..."></textarea>
  <button id="add" type="button">Upload episode</button>
  <progress id="bar" max="100" value="0" hidden></progress>
 </section>
@@ -125,7 +127,7 @@ function episodeCard(ep){
   box.append(text('p',ep.problem||'The sound file did not arrive. Delete this one and upload it again.','no'));
   box.append(button('Delete',()=>api(base,undefined,'DELETE'),'bad'));return box;
  }
- if(ep.status==='processing'){box.append(text('p','Getting the sound ready… this takes a minute or two.','muted'));return box}
+ if(ep.status==='processing'){box.append(text('p',ep.problem||'Getting the sound ready… this takes a minute or two.','muted'));return box}
  box.append(text('p',ep.length+' long','muted'));
  const sound=document.createElement('audio');sound.controls=true;sound.preload='none';sound.src=base+'/episode.mp3';box.append(sound);
 
@@ -203,12 +205,14 @@ el('add').onclick=async()=>{
  const file=el('file').files[0],title=el('title').value.trim(),notes=el('notes').value.trim();
  if(title.length<3){say('Type the episode title first.');return}
  if(notes.length<20){say('Write a sentence or two about what the episode covers.');return}
- if(!file){say('Choose the sound file.');return}
+ const script=el('script').value.trim();
+ if(!file&&!script){say('Choose the sound file or paste a script.');return}
  el('add').disabled=true;el('bar').hidden=false;el('bar').value=0;say('');
  try{
   const made=await api('/api/v1/podcast/episodes',{title,description:notes,ai_voices:el('ai').checked});
-  draw(await sendFile('/api/v1/podcast/episodes/'+made.id+'/sound',file,p=>el('bar').value=p));
-  el('title').value='';el('notes').value='';el('file').value='';say('Uploaded. The sound is being made ready now.',false);
+  if(file)draw(await sendFile('/api/v1/podcast/episodes/'+made.id+'/sound',file,p=>el('bar').value=p));
+  else draw(await api('/api/v1/podcast/episodes/'+made.id+'/script',{script}));
+  el('title').value='';el('notes').value='';el('file').value='';el('script').value='';say(file?'Uploaded. The sound is being made ready now.':'Recording with Gemini voices now. A 15-minute script takes about 10 minutes.',false);
  }catch(x){say(x.message);refresh()}
  el('add').disabled=false;el('bar').hidden=true;
 };
