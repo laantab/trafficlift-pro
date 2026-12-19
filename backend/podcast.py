@@ -922,7 +922,7 @@ def listen():
         for row in rows) or '<p class="muted">The first episode is on its way.</p>'
     page_html = """<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>%s</title><meta name="description" content="%s">
-<link rel="alternate" type="application/rss+xml" title="%s" href="/podcast/feed.xml">
+<link rel="alternate" type="application/rss+xml" title="%s" href="/podcast/feed.xml"><base target="_top">
 <style>*{box-sizing:border-box}body{margin:0;background:#f6f4ec;color:#1c302c;font:18px/1.6 system-ui,sans-serif}
 main{max-width:760px;margin:auto;padding:24px}header{display:flex;gap:22px;align-items:center;flex-wrap:wrap}
 header img{width:200px;height:200px;border-radius:16px;box-shadow:0 6px 24px #0003}h1{font:40px/1.15 Georgia,serif;margin:0 0 8px}
