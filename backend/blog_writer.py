@@ -5,7 +5,8 @@ search for and points to one of the owner's books or products. This server has
 no AI writer of its own, so a finished draft is saved through the draft
 endpoint. The owner reads it here and one button puts it on the website,
 through the TrafficLift plugin on the site and the same website key the daily
-visitor totals use.
+visitor totals use. The daily auto-blog (backend/auto_blog.py, owner's go-ahead
+19 Dec 2026) uses the same checks and the same publishing step once a day.
 
 Every draft has to meet the owner's blog standards (set 6 Dec 2026) before it
 is saved as ready: a headline that names the problem, the words people search
@@ -205,6 +206,11 @@ def report_lines():
     lines = ["- %d on the site, %d ready for your OK, %d still to write"
              % tuple(data["counts"][key] for key in ("published", "ready", "to write"))]
     lines += ["- READY TO PUBLISH: " + row["title"] for row in data["posts"] if row["status"] == "ready"]
+    try:
+        from backend import auto_blog
+        lines += auto_blog.report_lines()
+    except Exception:
+        pass
     return lines
 
 
@@ -270,6 +276,11 @@ def add_topic(payload: Topic, request: Request):
 @router.post("/api/v1/blog/{n}/draft")
 def save_draft(n: int, payload: Draft, request: Request):
     studio.video_guard(request)
+    return store_draft(n, payload)
+
+
+def store_draft(n, payload):
+    """Check a draft against the owner's standards and save it as ready. Used by the page and the daily auto-blog."""
     with closing(database()) as db, db:
         row = find(db, n)
         if row["status"] == "published":
@@ -293,6 +304,11 @@ def save_draft(n: int, payload: Draft, request: Request):
 @router.post("/api/v1/blog/{n}/publish")
 def publish(n: int, request: Request):
     studio.video_guard(request)
+    return publish_post(n)
+
+
+def publish_post(n):
+    """Put a ready post on keepitrealnow.com. Used by the Publish button and the daily auto-blog."""
     key = website_key()
     if not key:
         raise HTTPException(503, "The website connection needs setup before TrafficLift can publish.")

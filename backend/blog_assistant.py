@@ -1,4 +1,8 @@
-"""Budgeted source-backed drafts. No automatic publishing or originality promises."""
+"""Budgeted source-backed drafts. No originality promises.
+
+By hand, a draft waits for the owner's review. The daily auto-blog (backend/auto_blog.py, owner's go-ahead
+19 Dec 2026) publishes only a draft whose quality report passes every check and repeats no old passage.
+"""
 from contextlib import closing
 import json
 import os
@@ -126,18 +130,25 @@ def prepare(n: int, payload: Prepare, request: Request):
         raise HTTPException(402, 'Activate the approved pilot spending controls in PDF Ideas first.')
     if not payload.image_rights_confirmed or payload.main_image == payload.inside_image:
         raise HTTPException(422, 'Confirm rights to two distinct website media images.')
+    return prepare_job(n, payload.main_image, payload.inside_image, str(payload.request_id))
+
+
+BLOCKED = re.compile(r'\b(fasting|doctor|health|medical|invest|loan|legal)\b', re.I)
+
+
+def prepare_job(n, main_image, inside_image, identifier):
+    """Research and write one draft. Used by the page and the daily auto-blog."""
     with closing(blog.database()) as db:
         product = dict(blog.find(db, n))
     if product['status'] != 'to write':
         raise HTTPException(409, 'This article already has a draft or is published. Review it before creating another.')
     if not pdf_ideas.writer_key() or not pdf_ideas.search_key():
         raise HTTPException(503, 'Connect the existing writing and research providers first.')
-    if re.search(r'\b(fasting|doctor|health|medical|invest|loan|legal)\b', product['question'], re.I):
+    if BLOCKED.search(product['question']):
         raise HTTPException(409, 'This topic needs specialist editorial review; choose a general practical topic for the pilot.')
-    identifier = str(payload.request_id)
     job = {'id': identifier, 'n': n, 'state': 'preparing', 'created_at': time.time(),
            'product': {k: product[k] for k in ('question', 'product', 'link')},
-           'images': [payload.main_image, payload.inside_image]}
+           'images': [main_image, inside_image]}
     with closing(database()) as db, db:
         db.execute('BEGIN IMMEDIATE')
         existing = db.execute('SELECT n FROM drafts WHERE id=?', (identifier,)).fetchone()
@@ -150,8 +161,8 @@ def prepare(n: int, payload: Prepare, request: Request):
             raise HTTPException(409, 'An attempt already exists. Inspect its quality report before requesting another.')
         db.execute('INSERT INTO drafts VALUES(?,?,?,?)', (identifier, n, job['state'], json.dumps(job)))
     try:
-        main = blog.picture_address(payload.main_image)
-        inside = blog.picture_address(payload.inside_image)
+        main = blog.picture_address(main_image)
+        inside = blog.picture_address(inside_image)
         if not main or not inside:
             raise HTTPException(422, 'Both images must exist in your website media library.')
         links = internal_links(product['question'])
@@ -171,12 +182,12 @@ def prepare(n: int, payload: Prepare, request: Request):
         if len(sources) < 2:
             raise HTTPException(409, 'Not enough usable research sources. No paid writing was requested.')
         context = {**job['product'], 'sources': sources, 'internal_links': links,
-                   'main_image': payload.main_image, 'inside_image_url': inside,
+                   'main_image': main_image, 'inside_image_url': inside,
                    'signup': blog.SIGNUP, 'disclosure': blog.disclosure(product['link']) or ''}
         job.update(sources=sources, internal_links=links, researched_at=time.time())
         save_job(job)
         draft = write_article(context)
-        if draft.image != payload.main_image or inside not in draft.body:
+        if draft.image != main_image or inside not in draft.body:
             raise ValueError('Draft did not preserve approved media')
         job.update(state='review', draft=draft.model_dump(), quality=quality(draft, product, sources, links))
     except Exception as error:
@@ -198,8 +209,12 @@ def attempts(n: int, request: Request):
 @router.post('/{n}/{identifier}/accept')
 def accept(n: int, identifier: UUID, request: Request):
     budget.owner(request, True)
+    return accept_job(n, str(identifier))
+
+
+def accept_job(n, identifier):
     with closing(database()) as db:
-        row = db.execute('SELECT payload FROM drafts WHERE id=? AND n=?', (str(identifier), n)).fetchone()
+        row = db.execute('SELECT payload FROM drafts WHERE id=? AND n=?', (identifier, n)).fetchone()
     if not row:
         raise HTTPException(404, 'Draft attempt not found.')
     job = json.loads(row[0])
@@ -211,6 +226,6 @@ def accept(n: int, identifier: UUID, request: Request):
         product = dict(blog.find(db, n))
     if product['status'] != 'to write' or any(product[k] != job['product'][k] for k in job['product']):
         raise HTTPException(409, 'Article changed. Review the current article first.')
-    blog.save_draft(n, blog.Draft(**job['draft']), request)
+    blog.store_draft(n, blog.Draft(**job['draft']))
     job['state'] = 'saved'; save_job(job)
     return job

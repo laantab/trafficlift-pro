@@ -315,6 +315,11 @@ def run():
             from backend import pinterest_agent
             pinterest_agent.tick()
         except Exception:
+            pass
+        try:
+            from backend import auto_blog
+            auto_blog.tick()
+        except Exception:
             continue
 
 

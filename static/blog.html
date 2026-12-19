@@ -20,6 +20,10 @@ strong.title{display:block;font-size:19px;margin:6px 0 2px}[hidden]{display:none
 <p id="message" role="status" class="no"></p>
 <div id="app" hidden>
 <div class="grid" id="numbers"></div>
+<section class="card" id="autoBox"><strong>Daily auto-blog</strong>
+<p class="muted" id="autoText">Loading…</p>
+<button type="button" id="autoSwitch">…</button>
+<div id="autoDays"></div></section>
 <p class="muted" id="link"></p>
 <div id="readyBox" hidden><h2>Ready for your OK</h2><div id="ready"></div></div>
 <h2>Still to write</h2>
@@ -78,12 +82,18 @@ function render(d){
  el('app').hidden=false;
  el('numbers').replaceChildren(...Object.keys(labels).map(key=>{const tile=document.createElement('div');tile.className='card';tile.style.margin='0';
   tile.append(text('span',d.counts[key],'big'),text('span',labels[key],'muted'));return tile}));
- el('link').textContent=d.connected?'Connected to keepitrealnow.com. A post goes on the website only when you press Publish.':'The website connection needs setup, so the Publish button is off.';
+ el('link').textContent=d.connected?'Connected to keepitrealnow.com. Posts go on the website when you press Publish, or by the daily auto-blog when it is on.':'The website connection needs setup, so the Publish button is off.';
  const pick=status=>d.posts.filter(post=>post.status===status).map(post=>card(post,d.connected));
  const ready=pick('ready'),todo=pick('to write'),done=pick('published');
  el('readyBox').hidden=!ready.length;el('ready').replaceChildren(...ready);
  el('todo').replaceChildren(...(todo.length?todo:[text('p','Every post in the plan is written.','muted')]));
  el('done').replaceChildren(...(done.length?done:[text('p','Nothing published yet.','muted')]));
 }
-(async()=>{await fetch('/api/v1/owner-device/enter',{method:'POST',credentials:'same-origin',cache:'no-store'}).catch(()=>{});render(await api('/api/v1/blog'))})().catch(e=>say(e.message));
+function showAuto(a){
+ el('autoText').textContent=(a.on?'ON. ':'OFF. ')+'Every day at '+a.runs_at+' it writes the next post and publishes it only if it passes all your blog standards. '+a.topics_left+' topic(s) left.';
+ el('autoSwitch').textContent=a.on?'Turn auto-blog off':'Turn auto-blog on';
+ el('autoSwitch').onclick=async()=>{try{const r=await fetch('/api/v1/auto-blog',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({on:!a.on})});showAuto(await r.json())}catch(x){say('Could not change the auto-blog.')}};
+ el('autoDays').replaceChildren(...a.days.slice(0,7).map(d=>{const p=text('p',d.day+': '+d.note,'muted');if(d.url){const l=text('a',' See it');l.href=d.url;l.target='_blank';l.rel='noopener';p.append(l)}return p}));
+}
+(async()=>{await fetch('/api/v1/owner-device/enter',{method:'POST',credentials:'same-origin',cache:'no-store'}).catch(()=>{});render(await api('/api/v1/blog'));showAuto(await api('/api/v1/auto-blog'))})().catch(e=>say(e.message));
 </script>

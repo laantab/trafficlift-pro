@@ -1,8 +1,8 @@
 <?php
 /**
  * Plugin Name: TrafficLift Website Report
- * Description: Shares recent daily Koko Analytics totals with TrafficLift and lets TrafficLift publish blog posts the owner approved.
- * Version: 1.1.0
+ * Description: Shares recent daily Koko Analytics totals with TrafficLift and lets TrafficLift publish blog posts and add free stock photos for them.
+ * Version: 1.2.0
  */
 defined('ABSPATH') || exit;
 function trafficlift_key_ok($request) {
@@ -60,6 +60,35 @@ add_action('rest_api_init', function () {
                 set_post_thumbnail($id, $image);
             }
             $response = rest_ensure_response(['id' => $id, 'link' => get_permalink($id)]);
+            $response->set_status(201);
+            $response->header('Cache-Control', 'private, no-store');
+            return $response;
+        }
+    ]);
+    // One free stock photo per call (Pexels or Pixabay only), copied into the media library for a new post.
+    register_rest_route('trafficlift/v1', '/media', [
+        'methods' => 'POST',
+        'permission_callback' => 'trafficlift_key_ok',
+        'callback' => function ($request) {
+            $url = esc_url_raw((string) $request->get_param('url'));
+            $host = strtolower((string) wp_parse_url($url, PHP_URL_HOST));
+            $alt = sanitize_text_field((string) $request->get_param('alt'));
+            $credit = sanitize_text_field((string) $request->get_param('credit'));
+            if (wp_parse_url($url, PHP_URL_SCHEME) !== 'https' || !in_array($host, ['images.pexels.com', 'cdn.pixabay.com'], true) || strlen($alt) < 10) {
+                return new WP_Error('refused', 'Only free Pexels or Pixabay photos with a description.', ['status' => 400]);
+            }
+            require_once ABSPATH . 'wp-admin/includes/media.php';
+            require_once ABSPATH . 'wp-admin/includes/file.php';
+            require_once ABSPATH . 'wp-admin/includes/image.php';
+            $id = media_sideload_image($url, 0, $alt, 'id');
+            if (is_wp_error($id)) {
+                return new WP_Error('unsaved', 'Photo not saved.', ['status' => 502]);
+            }
+            update_post_meta($id, '_wp_attachment_image_alt', $alt);
+            if ($credit !== '') {
+                wp_update_post(['ID' => $id, 'post_excerpt' => 'Photo: ' . $credit . ($host === 'images.pexels.com' ? ' on Pexels' : ' on Pixabay')]);
+            }
+            $response = rest_ensure_response(['id' => $id, 'url' => wp_get_attachment_url($id)]);
             $response->set_status(201);
             $response->header('Cache-Control', 'private, no-store');
             return $response;
