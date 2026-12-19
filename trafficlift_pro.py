@@ -887,6 +887,8 @@ from backend.pinterest_agent import router as pinterest_agent_router
 app.include_router(pinterest_agent_router)
 from backend.trending import router as trending_router
 app.include_router(trending_router)
+from backend.podcast import router as podcast_router
+app.include_router(podcast_router)
 from backend.growth_instagram import router as growth_instagram_router
 app.include_router(growth_instagram_router)
 # One-use free-trial links for the birthday newspaper (the page itself has no server).
