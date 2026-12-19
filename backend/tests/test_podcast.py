@@ -198,3 +198,24 @@ def test_episode_made_from_a_written_script(owner, monkeypatch):
 def test_script_lines_skip_headings_and_notes():
     lines = podcast.script_lines("## Segment 1\n**DANA:** Hi there.\nNote: read slowly\nMARCUS: Hello!\n*plain text*")
     assert lines[0] == ("Dana", "Hi there.") and lines[-1] == ("Marcus", "Hello!")
+
+
+def test_jobs_cut_off_by_a_server_restart_can_be_started_again(owner, sound, monkeypatch):
+    eid = episode(owner, sound)
+    # The database still says "making" but no job is alive, as after a restart or an out-of-memory kill.
+    podcast.update(eid, video="making", clips=json.dumps([{"n": 0, "state": "making"}]))
+    podcast.running.discard((eid, "video"))
+    podcast.running.discard((eid, "clips"))
+    shown = owner.get("/api/v1/podcast").json()["episodes"][0]
+    assert shown["video"] == "failed" and shown["clips"][0]["state"] == "failed"
+    started = []
+    monkeypatch.setattr(podcast, "background", lambda target, *args, kind="": started.append(kind))
+    assert owner.post("/api/v1/podcast/episodes/%s/video" % eid).status_code == 200
+    assert owner.post("/api/v1/podcast/episodes/%s/clips" % eid).status_code == 200
+    assert started == ["video", "clips"]
+    # While a job is alive, a second press is still refused.
+    podcast.running.add((eid, "video"))
+    try:
+        assert owner.post("/api/v1/podcast/episodes/%s/video" % eid).status_code == 409
+    finally:
+        podcast.running.discard((eid, "video"))

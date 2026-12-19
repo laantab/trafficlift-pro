@@ -51,6 +51,8 @@ from backend.social_exports_api import _ffmpeg
 router = APIRouter()
 log = logging.getLogger(__name__)
 work = threading.Lock()          # one heavy sound or video job at a time: the server has little CPU
+running = set()                  # (episode_id, kind) jobs alive in this process; a restart empties it
+LEAN = ("-threads", "1", "-x264-params", "rc-lookahead=10")   # keeps x264 well under the server's 512 MB
 
 SITE = "https://keepitrealnow.com"
 SIGNUP = SITE + "/#free-email-updates"
@@ -239,11 +241,24 @@ def frame(size, episode_title, show_title, footer):
 
 # ---------------------------------------------------------------- background work
 
-def background(target, *args):
+def background(target, *args, kind=""):
+    key = (args[0], kind) if kind else None
+    if key:
+        running.add(key)
+
     def job():
-        with work:
-            target(*args)
+        try:
+            with work:
+                target(*args)
+        finally:
+            if key:
+                running.discard(key)
     threading.Thread(target=job, daemon=True).start()
+
+
+def stuck(episode_id, kind):
+    """True when the database says a job is being made but no job is alive (the server restarted mid-job)."""
+    return (episode_id, kind) not in running
 
 
 def convert(episode_id, source):
@@ -280,7 +295,7 @@ def make_video(episode_id):
               ).save(path / "video.png")
         temporary = path / "video.part.mp4"
         run("-loop", "1", "-framerate", "2", "-i", path / "video.png", "-i", path / "episode.mp3",
-            "-c:v", "libx264", "-preset", "veryfast", "-tune", "stillimage", "-crf", "28", "-r", "2",
+            "-c:v", "libx264", "-preset", "veryfast", "-tune", "stillimage", "-crf", "28", "-r", "2", *LEAN,
             "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k", "-shortest", "-movflags", "+faststart", temporary,
             timeout=4 * 3600)
         temporary.replace(path / "video.mp4")
@@ -379,7 +394,7 @@ def make_clips(episode_id):
                 "[1:a]asplit[w][a];[w]showwaves=s=960x260:mode=cline:rate=30:colors=0xf3dfa6:scale=sqrt[wave];"
                 "[0:v][wave]overlay=(W-w)/2:1460:shortest=1,format=yuv420p[v];"
                 "[a]afade=t=in:d=0.3,afade=t=out:st=%.2f:d=0.6[aud]" % max(0, length - 0.6),
-                "-map", "[v]", "-map", "[aud]", "-t", length, "-r", "30", "-c:v", "libx264", "-preset", "veryfast",
+                "-map", "[v]", "-map", "[aud]", "-t", length, "-r", "30", "-c:v", "libx264", "-preset", "veryfast", *LEAN,
                 "-crf", "23", "-c:a", "aac", "-b:a", "128k", "-ar", "44100", "-movflags", "+faststart", temporary,
                 timeout=1800)
             temporary.replace(path / ("clip-%d.mp4" % n))
@@ -420,7 +435,13 @@ def owner_view(row):
     data = {key: row[key] for key in ("id", "n", "title", "description", "ai_voices", "status", "problem",
                                       "seconds", "published", "website", "video")}
     data["length"] = minutes(row["seconds"])
+    if data["video"] == "making" and stuck(row["id"], "video"):
+        data["video"] = "failed"
     data["clips"] = json.loads(row["clips"] or "[]")
+    if any(clip.get("state") == "making" for clip in data["clips"]) and stuck(row["id"], "clips"):
+        for clip in data["clips"]:
+            if clip.get("state") == "making":
+                clip["state"] = "failed"
     data["youtube"] = youtube_state(row["youtube"])
     for clip in data["clips"]:
         clip["youtube"] = youtube_state(clip.get("youtube"))
@@ -790,10 +811,10 @@ def to_website(episode_id: str, request: Request):
 def start_video(episode_id: str, request: Request):
     studio.video_guard(request)
     row = ready_row(episode_id)
-    if row["video"] in ("making", "ready"):
+    if row["video"] == "ready" or (row["video"] == "making" and not stuck(episode_id, "video")):
         raise HTTPException(409, "The YouTube video is already made." if row["video"] == "ready" else "The video is being made.")
     update(episode_id, video="making")
-    background(make_video, episode_id)
+    background(make_video, episode_id, kind="video")
     return overview()
 
 
@@ -804,10 +825,10 @@ def start_clips(episode_id: str, request: Request):
     clips = json.loads(row["clips"] or "[]")
     if any(clip.get("youtube") or clip.get("buffer") for clip in clips):
         raise HTTPException(409, "Some clips are already posted. These clips stay as they are.")
-    if any(clip.get("state") == "making" for clip in clips):
+    if any(clip.get("state") == "making" for clip in clips) and not stuck(episode_id, "clips"):
         raise HTTPException(409, "The clips are being made.")
     update(episode_id, clips=json.dumps([{"n": 0, "state": "making"}]))
-    background(make_clips, episode_id)
+    background(make_clips, episode_id, kind="clips")
     return overview()
 
 
