@@ -11,7 +11,7 @@ import subprocess
 import textwrap
 
 
-def overlay(path, name, line, cover):
+def overlay(path, name, line, cover, last=False):
     from PIL import Image, ImageDraw, ImageFont
     fontfile = os.getenv("TRAFFICLIFT_FONT") or ("C:/Windows/Fonts/arial.ttf" if os.name == "nt"
                                                  else "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf")
@@ -22,20 +22,23 @@ def overlay(path, name, line, cover):
     draw.rounded_rectangle((540 - (box[2] - box[0]) // 2 - 28, 150, 540 + (box[2] - box[0]) // 2 + 28, 226),
                            radius=38, fill=(20, 51, 43, 205))
     draw.text((540, 188), name, font=small, fill="white", anchor="mm")
+    from backend.campaigns import draw_site
+    draw_site(draw, fontfile, 517, 290, big=last)
     if cover:
         big = ImageFont.truetype(fontfile, 84)
         while draw.textbbox((0, 0), cover, font=big)[2] > 920:
             big = ImageFont.truetype(fontfile, big.size - 4)
-        draw.text((540, 420), cover, font=big, fill="white", anchor="mm", stroke_width=7, stroke_fill=(20, 51, 43))
+        draw.text((517, 440), cover, font=big, fill="white", anchor="mm", stroke_width=7, stroke_fill=(20, 51, 43))
     font = ImageFont.truetype(fontfile, 52)
     caption = textwrap.fill(line, 30, break_long_words=True)
+    # Keep clear of TikTok/Reels/Shorts buttons and captions: nothing below y=1450 or right of x=980.
     while True:
         box = draw.multiline_textbbox((0, 0), caption, font=font, spacing=10)
-        if box[2] - box[0] <= 880 and box[3] - box[1] <= 300:
+        if box[2] - box[0] <= 820 and box[3] - box[1] <= 240:
             break
         font = ImageFont.truetype(fontfile, font.size - 2)
-    draw.rounded_rectangle((54, 1370, 1026, 1720), radius=30, fill=(20, 51, 43, 225))
-    draw.multiline_text((540, 1545), caption, font=font, fill="white", anchor="mm", align="center", spacing=10)
+    draw.rounded_rectangle((54, 1170, 980, 1440), radius=30, fill=(20, 51, 43, 225))
+    draw.multiline_text((517, 1305), caption, font=font, fill="white", anchor="mm", align="center", spacing=10)
     canvas.save(path)
 
 
@@ -72,7 +75,8 @@ def render_stock_video(directory, product, media, lines):
         start = round(.09 * rate)
         track[start:start + len(clip)] = clip
         tracks.append(track)
-        overlay(directory / f"overlay{i}.png", product["name"], line, product.get("cover_text") if i == 0 else "")
+        overlay(directory / f"overlay{i}.png", product["name"], line, product.get("cover_text") if i == 0 else "",
+                last=(i == len(lines) - 1))
         still = str(source).lower().endswith((".jpg", ".jpeg", ".png"))
         feed = ["-loop", "1", "-i", str(source)] if still else ["-stream_loop", "-1", "-i", str(source)]
         subprocess.run(["ffmpeg", "-v", "error", "-y", *feed, "-i", f"overlay{i}.png", "-filter_complex",

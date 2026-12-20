@@ -140,6 +140,20 @@ NEXT_UP = [
 ]
 
 
+
+SITE = "keepitrealnow.com"
+
+
+def draw_site(draw, fontfile, x, y, big=False):
+    """The website, on screen in every scene (and large on the last), so viewers know where to go."""
+    from PIL import ImageFont
+    font = ImageFont.truetype(fontfile, 58 if big else 36)
+    box = draw.textbbox((0, 0), SITE, font=font)
+    w, h = box[2] - box[0], box[3] - box[1]
+    pad = 26 if big else 18
+    draw.rounded_rectangle((x - w//2 - pad, y - h//2 - pad, x + w//2 + pad, y + h//2 + pad), radius=30, fill="#e8742c")
+    draw.text((x, y), SITE, font=font, fill="white", anchor="mm")
+
 def next_up(product, used_hooks):
     """The first next-up (hook, cover, follow) for this product that no earlier video of it has spoken, or None."""
     name = str(product.get("name", "")).casefold()
@@ -316,24 +330,28 @@ def render_campaign(directory, product, images, lines):
         start = round(.09*rate)
         track[start:start+len(clip)] = clip
         tracks.append(track)
+        # TikTok, Reels and Shorts cover the bottom ~25% and the right edge with their own
+        # buttons and caption (owner's report, 20 Dec 2026), so every word stays inside the
+        # safe area: nothing below y=1450 and nothing right of x=980.
         with Image.open(img) as source:
-            art = ImageOps.contain(source.convert("RGB"), (930, 1120))
+            art = ImageOps.contain(source.convert("RGB"), (900, 760))
         canvas = Image.new("RGB", (1080, 1920), "#f8f1e7")
         draw = ImageDraw.Draw(canvas)
         font = ImageFont.truetype(fontfile, 48)
         header = textwrap.fill(product["name"], 30)
-        draw.multiline_text((520, 188), header, font=font, fill="#24433b", anchor="mm", align="center")
-        canvas.paste(art, ((1080-art.width)//2, 805-art.height//2))
-        caption = textwrap.fill(line, 34, break_long_words=True)
+        draw.multiline_text((517, 200), header, font=font, fill="#24433b", anchor="mm", align="center")
+        draw_site(draw, fontfile, 517, 318, big=(i == len(lines) - 1))
+        canvas.paste(art, ((1034-art.width)//2, 770-art.height//2))
+        caption = textwrap.fill(line, 32, break_long_words=True)
         while True:
             box = draw.multiline_textbbox((0,0), caption, font=font, spacing=9)
-            if box[2]-box[0] <= 875 and box[3]-box[1] <= 290:
+            if box[2]-box[0] <= 820 and box[3]-box[1] <= 230:
                 break
             font = ImageFont.truetype(fontfile, font.size-2)
-        draw.rounded_rectangle((54,1400,984,1730), radius=28, fill="#24433b")
-        draw.multiline_text((519,1565), caption, font=font, fill="white", anchor="mm", align="center", spacing=9)
-        if i == 0 and 805 + art.height//2 < 1275:     # a tall picture leaves no room for the cue: never print over the picture
-            draw.text((519, 1310), short["cover_text"], font=font, fill="#24433b", anchor="mm")
+        draw.rounded_rectangle((54,1180,980,1440), radius=28, fill="#24433b")
+        draw.multiline_text((517,1310), caption, font=font, fill="white", anchor="mm", align="center", spacing=9)
+        if i == 0 and 770 + art.height//2 < 1110:     # a tall picture leaves no room for the cue: never print over the picture
+            draw.text((517, 1140), short["cover_text"], font=font, fill="#24433b", anchor="mm")
         canvas.save(directory/f"scene{i}.jpg", quality=89)
         timeline.extend([f"file scene{i}.jpg", f"duration {duration}"])
     timeline.append("file scene3.jpg")
