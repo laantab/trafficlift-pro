@@ -3,7 +3,11 @@
 Two free sources are read, each from the last 30 days only:
 - Reddit's public search (top posts this month), with upvotes and comment counts.
 - YouTube search through the owner's connected channel (most-viewed videos posted
-  in the last 30 days), with view counts.
+  in the last 30 days), with view counts. A video that got far more views than its
+  channel usually gets is marked as a breakout: its topic, not the channel, did the work.
+
+"Why it works" asks Gemini (when GEMINI_API_KEY is set) to break a post's opening
+into a reusable pattern and write one opening line for the owner's topic.
 
 Results are ranked by how much attention they got, kept for six hours so the
 same topic does not hit the sources again, and say plainly when a source did
@@ -127,6 +131,9 @@ def youtube(topic):
         ids = [hit["id"]["videoId"] for hit in hits if hit.get("id", {}).get("videoId")]
         stats = {item["id"]: item.get("statistics", {}) for item in youtube_publisher.api_get(
             "videos", connection, part="statistics", id=",".join(ids)).get("items", [])} if ids else {}
+        channel_ids = sorted({hit["snippet"]["channelId"] for hit in hits if hit.get("snippet", {}).get("channelId")})
+        usual = usual_views(youtube_publisher.api_get("channels", connection, part="statistics",
+                                                      id=",".join(channel_ids[:50])).get("items", [])) if channel_ids else {}
     except Exception:
         return None
     found = []
@@ -137,11 +144,29 @@ def youtube(topic):
         if not video or not title or JUNK.search(title) or not on_topic(topic, title):
             continue
         views = int(stats.get(video, {}).get("viewCount") or 0)
+        times = views / usual[snippet.get("channelId")] if usual.get(snippet.get("channelId")) else 0
+        breakout = round(times) if times >= BREAKOUT else 0
         found.append({"source": "YouTube", "where": str(snippet.get("channelTitle") or "")[:80], "title": title[:300],
                       "url": "https://www.youtube.com/watch?v=" + video,
-                      "date": str(snippet.get("publishedAt") or "")[:10], "numbers": "{:,} views".format(views),
-                      "weight": views / 100, "question": title.endswith("?")})
+                      "date": str(snippet.get("publishedAt") or "")[:10],
+                      "numbers": "{:,} views".format(views) + (" · %dx this channel's usual" % breakout if breakout else ""),
+                      "weight": views / 100 * (3 if breakout else 1), "question": title.endswith("?"),
+                      "breakout": breakout})
     return found
+
+
+BREAKOUT = 3  # times a channel's usual views before a video counts as a breakout
+
+
+def usual_views(channels):
+    """Average views per video for each channel; channels that hide their numbers are left out."""
+    usual = {}
+    for channel in channels:
+        stats = channel.get("statistics", {})
+        views, videos = int(stats.get("viewCount") or 0), int(stats.get("videoCount") or 0)
+        if views and videos and not stats.get("hiddenSubscriberCount"):
+            usual[channel["id"]] = views / videos
+    return usual
 
 
 def rank(items):
@@ -154,7 +179,7 @@ def rank(items):
 def look(topic):
     topic = " ".join(topic.split())
     with closing(database()) as db:
-        row = db.execute("SELECT made, data FROM found WHERE topic=?", ("v2:" + topic.lower(),)).fetchone()
+        row = db.execute("SELECT made, data FROM found WHERE topic=?", ("v3:" + topic.lower(),)).fetchone()
     if row and row["made"] > time.time() - KEEP:
         return json.loads(row["data"])
     with ThreadPoolExecutor(2) as pool:
@@ -167,7 +192,7 @@ def look(topic):
               "items": items[:30]}
     if from_reddit is not None or from_youtube is not None:
         with closing(database()) as db, db:
-            db.execute("INSERT OR REPLACE INTO found VALUES (?,?,?)", ("v2:" + topic.lower(), time.time(), json.dumps(result)))
+            db.execute("INSERT OR REPLACE INTO found VALUES (?,?,?)", ("v3:" + topic.lower(), time.time(), json.dumps(result)))
     return result
 
 
@@ -222,3 +247,46 @@ def to_pdf_ideas(payload: Pick, request: Request):
                    (payload.topic, payload.title, 60, json.dumps([{"site": pdf_ideas.site(payload.url), "url": payload.url}]),
                     json.dumps(proof), datetime.date.today().isoformat()))
     return {"saved": True, "already": False}
+
+
+WHY = """A short-form video or post got far more attention than usual. Explain why its opening works, so the
+pattern can be reused honestly for a different video.
+
+POST TITLE: {title}
+WHERE: {where}
+OWNER'S TOPIC FOR THE NEW VIDEO: {topic}
+
+Return only JSON with three fields:
+- "pattern": the name of the hook pattern in 2 to 5 words (for example "Mistake you are making").
+- "formula": two plain sentences anyone could fill in: what the opening says and why it stops a scroller.
+- "opening": one spoken opening line of 10 to 22 words for a video about the owner's topic, using the same
+  pattern. Say "you" or "your" early. Make no claim, promise, number, price or health benefit. No hashtags or emoji."""
+
+
+class Why(BaseModel):
+    topic: str = Field(min_length=2, max_length=60)
+    title: str = Field(min_length=5, max_length=300)
+    where: str = Field(default="", max_length=120)
+
+
+@router.post("/api/v1/trending/why")
+def why_it_works(payload: Why, request: Request):
+    """Gemini's breakdown of one busy post's opening, plus one opening line for the owner's topic."""
+    studio.video_guard(request)
+    from backend import gemini_media
+    if not gemini_media.key():
+        raise HTTPException(503, "Gemini is not set up, so this button cannot explain posts yet.")
+    import os
+    model = os.getenv("GEMINI_TEXT_MODEL", "gemini-2.5-flash")
+    body = {"contents": [{"parts": [{"text": WHY.format(**payload.model_dump())}]}],
+            "generationConfig": {"responseMimeType": "application/json", "temperature": 0.5}}
+    try:
+        reply = requests.post(gemini_media.API % model, json=body, timeout=(5, 60),
+                              headers={"x-goog-api-key": gemini_media.key()})
+        found = json.loads(reply.json()["candidates"][0]["content"]["parts"][0]["text"])
+        answer = {field: " ".join(str(found.get(field) or "").split())[:400] for field in ("pattern", "formula", "opening")}
+    except (requests.RequestException, ValueError, LookupError, TypeError, AttributeError):
+        answer = None
+    if not answer or not all(answer.values()):
+        raise HTTPException(502, "Gemini did not give a usable answer just now. Please try again.")
+    return answer
