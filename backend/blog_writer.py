@@ -24,6 +24,7 @@ text that says where it goes, and no second main heading.
 """
 from contextlib import closing
 import datetime
+from zoneinfo import ZoneInfo
 import os
 import re
 from pathlib import Path
@@ -267,9 +268,10 @@ def picture_address(image):
 def add_topic(payload: Topic, request: Request):
     studio.video_guard(request)
     with closing(database()) as db, db:
-        db.execute("INSERT INTO blog_posts (n, question, title, product, link, status) "
-                   "SELECT COALESCE(MAX(n),0)+1,?,?,?,?,'to write' FROM blog_posts",
-                   (payload.question, payload.title, payload.product, payload.link))
+        db.execute("INSERT INTO blog_posts (n, question, title, product, link, status, updated) "
+                   "SELECT COALESCE(MAX(n),0)+1,?,?,?,?,'to write',? FROM blog_posts",
+                   (payload.question, payload.title, payload.product, payload.link,
+                    "owner " + datetime.datetime.now(ZoneInfo("America/Los_Angeles")).date().isoformat()))
         return overview(db)
 
 

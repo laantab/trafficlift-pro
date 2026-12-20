@@ -65,7 +65,11 @@ def tried():
 def next_topic(db):
     from backend import blog_assistant
     skip = tried()
-    for row in db.execute("SELECT * FROM blog_posts WHERE status='to write' ORDER BY n"):
+    # A topic the owner added himself today goes first (time-limited pushes like Christmas); then list order.
+    today = now_here().date().isoformat()
+    rows = list(db.execute("SELECT * FROM blog_posts WHERE status='to write' ORDER BY n"))
+    rows.sort(key=lambda row: 0 if str(row["updated"] or "") == "owner " + today else 1)
+    for row in rows:
         if row["n"] not in skip and not blog_assistant.BLOCKED.search(row["question"]):
             return dict(row)
     return None
@@ -274,3 +278,21 @@ def switch(payload: Switch, request: Request):
     with closing(database()) as db, db:
         db.execute("INSERT OR REPLACE INTO auto_blog_settings VALUES ('on', ?)", ("1" if payload.on else "0",))
     return summary()
+
+
+@router.post("/api/v1/auto-blog/try-again")
+def try_again(request: Request):
+    """After a stopped day, write one more post today (once per day). Runs in the background."""
+    blog.studio.video_guard(request)
+    day = now_here().date().isoformat()
+    with closing(database()) as db, db:
+        row = db.execute("SELECT state FROM auto_blog_days WHERE day=?", (day,)).fetchone()
+        if not row or row[0] != "needs you":
+            raise HTTPException(409, "Today's post did not stop, so there is nothing to try again.")
+        if db.execute("SELECT 1 FROM auto_blog_settings WHERE key=?", ("retried " + day,)).fetchone():
+            raise HTTPException(409, "Today's post was already tried again once.")
+        db.execute("INSERT INTO auto_blog_settings VALUES (?, '1')", ("retried " + day,))
+        db.execute("DELETE FROM auto_blog_days WHERE day=?", (day,))
+    import threading
+    threading.Thread(target=tick, daemon=True).start()
+    return {"started": True}
