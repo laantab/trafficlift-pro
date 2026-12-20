@@ -84,3 +84,11 @@ def test_tidy_puts_search_words_in_heading_and_picture():
                {'main_image': 5, 'inside_image_url': 'https://x/y.jpg', 'question': 'What last-minute Christmas gifts can I get today?'})
     assert '<h2>What last-minute Christmas gifts can I get today?</h2>' in d.body
     assert 'alt="What last-minute Christmas gifts can I get today?"' in d.body
+
+
+def test_tidy_adds_promise_and_closing_link():
+    from backend import blog_assistant as a
+    body = '<p>' + 'word ' * 150 + '</p><h2>Christmas gifts</h2><p>The end.</p>'
+    d = a.tidy({'title': 'Best Gifts Right Now', 'slug': 'best-gifts', 'description': 'd' * 130, 'body': body},
+               {'main_image': 5, 'question': 'What are the best last-minute Christmas gifts?', 'link': 'https://k.com/p', 'product': 'Comic'})
+    assert d.title.startswith('What') and d.body.rstrip().endswith('<a href="https://k.com/p">Comic</a>.</p>')

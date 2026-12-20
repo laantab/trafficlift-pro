@@ -184,6 +184,16 @@ def tidy(data, context):
         alt = question.replace('"', '')
         body = re.sub(r'<img\b[^>]*>', lambda m: m.group(0) if enough((re.search(r'alt="([^"]*)"', m.group(0)) or [None, ''])[1])
                       else re.sub(r'\s*alt="[^"]*"', '', m.group(0)).replace('<img', '<img alt="%s"' % alt, 1), body, flags=re.I)
+    # Headline must promise something (a number, or how/why/what...); the question itself does.
+    if question and not (re.search(r'\d', title) or re.match(r'(how|why|what|when|which|should|is|are|do|does|can)\b', title, re.I)):
+        title = cut(question.rstrip('?') + '?', 65) if 10 <= len(question) <= 65 else title
+    # Never end at a dead end: the last paragraph carries a link.
+    paragraphs = re.findall(r'<p\b[^>]*>(.*?)</p>', body, re.I | re.S)
+    link = context.get('link') or ''
+    if link and paragraphs and '<a ' not in paragraphs[-1]:
+        line = context.get('disclosure') or ''
+        body += '\n<p>Ready for the next step? Take a look at <a href="%s">%s</a>.%s</p>' % (
+            link, context.get('product') or 'this', (' ' + line) if line else '')
     return blog.Draft(title=title, slug=slug, description=cut(data.get('description'), 159), body=body,
                       image=context.get('main_image'))
 
