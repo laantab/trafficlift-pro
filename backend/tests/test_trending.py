@@ -91,3 +91,23 @@ def test_reddit_blocked_falls_back_to_search(monkeypatch):
         {"url": "https://www.reddit.com/r/funny/comments/xyz/cat/", "title": "Look at my cat", "score": 0.9}]}))
     found = trending.reddit("getting my kid to read")
     assert [item["title"] for item in found] == ["How do I get my kid to read more?"]
+
+
+def test_breakout_is_measured_against_the_channels_usual():
+    usual = trending.usual_views([{"id": "a", "statistics": {"viewCount": "1000", "videoCount": "10"}},
+                                  {"id": "b", "statistics": {"viewCount": "0", "videoCount": "0"}}])
+    assert usual == {"a": 100.0}
+
+
+def test_why_it_works_needs_gemini_then_answers(client, monkeypatch):
+    ask = {"topic": "getting my kid to read", "title": "Stop doing this when your kid reads", "where": "Parenting"}
+    from backend import gemini_media
+    monkeypatch.setattr(gemini_media, "key", lambda: "")
+    assert client.post("/api/v1/trending/why", json=ask).status_code == 503
+    monkeypatch.setattr(gemini_media, "key", lambda: "k")
+    text = '{"pattern": "Mistake you are making", "formula": "Name a habit. Say it backfires.", "opening": "You might be making reading harder for your kid without knowing it, so what should you do?"}'
+    monkeypatch.setattr(trending.requests, "post", lambda *a, **k: Reply(200, {"candidates": [{"content": {"parts": [{"text": text}]}}]}))
+    answer = client.post("/api/v1/trending/why", json=ask).json()
+    assert answer["pattern"] == "Mistake you are making" and answer["opening"].startswith("You")
+    monkeypatch.setattr(trending.requests, "post", lambda *a, **k: Reply(200, {"candidates": []}))
+    assert client.post("/api/v1/trending/why", json=ask).status_code == 502
