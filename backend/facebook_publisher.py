@@ -37,7 +37,8 @@ CALLBACK = "/api/v1/facebook/callback"
 # pages_show_list and pages_read_engagement let the owner pick and verify their
 # own Page; pages_manage_posts is what lets TrafficLift publish Reels to it.
 SCOPES = {"pages_show_list", "pages_read_engagement", "pages_manage_posts"}
-# Asked for too, but not required: they let TrafficLift read and answer comments on the Page.
+# Asked for too only when FACEBOOK_ANSWER_COMMENTS=1 (the Meta app must list them first, or Facebook
+# refuses the whole sign-in): they let TrafficLift read and answer comments on the Page.
 ANSWER_SCOPES = {"pages_read_user_content", "pages_manage_engagement"}
 MISSING = "Facebook publishing needs a connected Page."
 
@@ -106,7 +107,7 @@ def connect(request: Request):
               "browser": hashlib.sha256(browser.encode()).hexdigest(), "expires_at": time.time() + 600})
     url = AUTH_URL + "?" + urlencode({
         "client_id": keys[0], "redirect_uri": str(request.base_url).rstrip("/") + CALLBACK,
-        "response_type": "code", "scope": ",".join(sorted(SCOPES | ANSWER_SCOPES)), "state": state})
+        "response_type": "code", "scope": ",".join(sorted(SCOPES | (ANSWER_SCOPES if os.environ.get("FACEBOOK_ANSWER_COMMENTS") == "1" else set()))), "state": state})
     response = RedirectResponse(url, status_code=303, headers={"Cache-Control": "no-store"})
     response.set_cookie(COOKIE, browser, httponly=True, secure=True, samesite="lax", max_age=600, path=CALLBACK)
     return response
