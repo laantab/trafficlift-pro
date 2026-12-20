@@ -54,10 +54,12 @@ def now_here():
 
 # ── Topic ─────────────────────────────────────────────────────────────────────
 def tried():
-    """Posts the Blog Assistant already has an attempt for (by hand or by this job)."""
+    """Posts the Blog Assistant should not start again: one with a usable attempt, or two stopped ones."""
     from backend import blog_assistant
     with closing(blog_assistant.database()) as db:
-        return {row[0] for row in db.execute("SELECT DISTINCT n FROM drafts")}
+        return {row[0] for row in db.execute(
+            "SELECT n FROM drafts GROUP BY n HAVING SUM(state!='needs_attention')>0 OR COUNT(*)>=?",
+            (blog_assistant.MAX_TRIES,))}
 
 
 def next_topic(db):

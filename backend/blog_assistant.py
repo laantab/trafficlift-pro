@@ -159,6 +159,7 @@ def prepare(n: int, payload: Prepare, request: Request):
     return prepare_job(n, payload.main_image, payload.inside_image, str(payload.request_id))
 
 
+MAX_TRIES = 2  # stopped attempts per article before it waits for the owner
 BLOCKED = re.compile(r'\b(fasting|doctor|health|medical|invest|loan|legal)\b', re.I)
 
 
@@ -183,8 +184,11 @@ def prepare_job(n, main_image, inside_image, identifier):
                 raise HTTPException(409, 'Request belongs to another article.')
             return output(db, identifier)
         # No implicit retries on refresh, parallel tabs, or uncertain AI responses.
-        if db.execute("SELECT 1 FROM drafts WHERE n=? AND state!='saved'", (n,)).fetchone():
+        # A stopped attempt (writer slip) may be tried once more; anything else waits for the owner.
+        if db.execute("SELECT 1 FROM drafts WHERE n=? AND state NOT IN ('saved','needs_attention')", (n,)).fetchone():
             raise HTTPException(409, 'An attempt already exists. Inspect its quality report before requesting another.')
+        if db.execute("SELECT COUNT(*) FROM drafts WHERE n=? AND state='needs_attention'", (n,)).fetchone()[0] >= MAX_TRIES:
+            raise HTTPException(409, 'This article stopped twice. Inspect the attempts before requesting another.')
         db.execute('INSERT INTO drafts VALUES(?,?,?,?)', (identifier, n, job['state'], json.dumps(job)))
     try:
         main = blog.picture_address(main_image)

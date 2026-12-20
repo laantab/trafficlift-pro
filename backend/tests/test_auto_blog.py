@@ -92,3 +92,17 @@ def test_keeps_writing_allowance_for_pdf_guides(ready, monkeypatch):
         budget.reserve("writing", 100, "pdf-guide")
     monkeypatch.setattr(assistant, "write_article", lambda c: pytest.fail("no writing"))
     assert auto_blog.tick(MORNING) == "waiting"
+
+
+def test_stopped_topic_gets_one_more_try(tmp_path, monkeypatch):
+    from contextlib import closing
+    from backend import blog_assistant as a, auto_blog
+    monkeypatch.setattr(a, "database", lambda: __import__("sqlite3").connect(tmp_path / "d.sqlite"))
+    with closing(a.database()) as db, db:
+        db.execute("CREATE TABLE drafts(id TEXT, n INT, state TEXT, payload TEXT)")
+        db.execute("INSERT INTO drafts VALUES('a',2,'needs_attention','{}')")
+        db.execute("INSERT INTO drafts VALUES('b',3,'review','{}')")
+    assert auto_blog.tried() == {3}
+    with closing(a.database()) as db, db:
+        db.execute("INSERT INTO drafts VALUES('c',2,'needs_attention','{}')")
+    assert auto_blog.tried() == {2, 3}
