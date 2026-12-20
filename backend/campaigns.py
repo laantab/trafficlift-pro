@@ -334,14 +334,14 @@ def render_campaign(directory, product, images, lines):
         # buttons and caption (owner's report, 20 Dec 2026), so every word stays inside the
         # safe area: nothing below y=1450 and nothing right of x=980.
         with Image.open(img) as source:
-            art = ImageOps.contain(source.convert("RGB"), (900, 760))
+            art = ImageOps.contain(source.convert("RGB"), editor.ART_BOX)
         canvas = Image.new("RGB", (1080, 1920), "#f8f1e7")
         draw = ImageDraw.Draw(canvas)
         font = ImageFont.truetype(fontfile, 48)
         header = textwrap.fill(product["name"], 30)
         draw.multiline_text((517, 200), header, font=font, fill="#24433b", anchor="mm", align="center")
         draw_site(draw, fontfile, 517, 318, big=(i == len(lines) - 1))
-        canvas.paste(art, ((1034-art.width)//2, 770-art.height//2))
+        canvas.paste(art, editor.art_corner(art))
         caption = textwrap.fill(line, 32, break_long_words=True)
         while True:
             box = draw.multiline_textbbox((0,0), caption, font=font, spacing=9)

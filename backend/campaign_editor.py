@@ -43,6 +43,15 @@ def check_copy(product, lines, drafts):
         raise EditorialHold("The affiliate disclosure is missing.")
 
 
+# Picture box shared with the renderer (campaigns.py). Kept clear of the TikTok/Reels
+# button column on the right and the caption area at the bottom.
+ART_BOX = (900, 760)
+
+
+def art_corner(art):
+    return (1034 - art.width) // 2, 770 - art.height // 2
+
+
 def review_frames(directory, images, frame_counts):
     """Check every encoded frame against the intended layout and original artwork."""
     import numpy as np
@@ -51,8 +60,8 @@ def review_frames(directory, images, frame_counts):
     refs = []
     for i, path in enumerate(images):
         with Image.open(directory/f"scene{i}.jpg") as scene, Image.open(path) as source:
-            art = ImageOps.contain(source.convert("RGB"), (930,1120))
-            left, top = (1080-art.width)//2, 805-art.height//2
+            art = ImageOps.contain(source.convert("RGB"), ART_BOX)
+            left, top = art_corner(art)
             inserted = scene.crop((left,top,left+art.width,top+art.height))
             def pixels(im):
                 return np.asarray(im.convert("RGB").resize(size),dtype=np.int16)
