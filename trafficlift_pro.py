@@ -868,6 +868,8 @@ from backend.blog_assistant import router as blog_assistant_router
 app.include_router(blog_assistant_router)
 from backend.auto_blog import router as auto_blog_router
 app.include_router(auto_blog_router)
+from backend.comment_replies import router as comment_replies_router
+app.include_router(comment_replies_router)
 # PDF Ideas: problems people are asking about, a saved shortlist, and a PDF guide made from one.
 from backend.pdf_ideas import router as pdf_ideas_router
 app.include_router(pdf_ideas_router)

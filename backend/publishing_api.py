@@ -107,7 +107,7 @@ def connect(request: Request, slot: str = 'owner'):
     challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b'=').decode()
     url = 'https://accounts.google.com/o/oauth2/v2/auth?' + urlencode({
         'client_id': config['client_id'], 'redirect_uri': config['redirect_uri'],
-        'response_type': 'code', 'scope': ' '.join(sorted(youtube.SCOPES)),
+        'response_type': 'code', 'scope': ' '.join(sorted(youtube.SCOPES | {youtube.ANSWER_SCOPE})),
         'state': state, 'code_challenge': challenge, 'code_challenge_method': 'S256',
         'access_type': 'offline', 'prompt': 'consent', 'include_granted_scopes': 'true'})
     response = JSONResponse({'authorization_url': url}, headers={'Cache-Control': 'no-store'})
@@ -139,7 +139,8 @@ def callback(request: Request, state: str = '', code: str = '', error: str = '')
             or not tokens.get('refresh_token') or not tokens.get('access_token')):
         raise HTTPException(409, 'YouTube upload and channel-read permissions are required. Reconnect and grant both.')
     connection = {'grant_id': uuid.uuid4().hex, 'access_token': tokens['access_token'],
-                  'refresh_token': tokens['refresh_token'], 'expires_at': time.time() + int(tokens.get('expires_in', 3600))}
+                  'refresh_token': tokens['refresh_token'], 'expires_at': time.time() + int(tokens.get('expires_in', 3600)),
+                  'scopes': tokens.get('scope', '')}
     available = youtube.channels(connection)
     if not available:
         youtube.call('POST', 'https://oauth2.googleapis.com/revoke', data={'token': tokens['refresh_token']})

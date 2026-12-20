@@ -320,6 +320,11 @@ def run():
             from backend import auto_blog
             auto_blog.tick()
         except Exception:
+            pass
+        try:
+            from backend import comment_replies
+            comment_replies.tick()
+        except Exception:
             continue
 
 

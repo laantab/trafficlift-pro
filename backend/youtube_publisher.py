@@ -15,6 +15,8 @@ API = 'https://www.googleapis.com/youtube/v3/'
 TOKEN = 'https://oauth2.googleapis.com/token'
 SCOPES = {'https://www.googleapis.com/auth/youtube.upload',
           'https://www.googleapis.com/auth/youtube.readonly'}
+# Asked for too, but not required: it lets TrafficLift answer comments (backend/comment_replies.py).
+ANSWER_SCOPE = 'https://www.googleapis.com/auth/youtube.force-ssl'
 CHUNK = 8 * 1024 * 1024  # Multiple of Google's required 256 KiB chunk size.
 
 
@@ -84,6 +86,8 @@ def credentials(grant_id=None, slot='owner'):
                 raise HTTPException(409, 'Reconnect YouTube to renew access.')
             if 'scope' in result and not SCOPES.issubset(set(result['scope'].split())):
                 raise HTTPException(409, 'YouTube permissions were reduced. Reconnect the channel.')
+            if 'scope' in result:
+                connection['scopes'] = result['scope']
             connection.update(access_token=result['access_token'],
                               expires_at=time.time() + int(result.get('expires_in', 3600)))
             if result.get('refresh_token'):

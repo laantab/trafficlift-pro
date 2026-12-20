@@ -104,6 +104,10 @@ def test_owner_connects_and_selects_page(tmp_path, monkeypatch):
             assert params["access_token"] == "long-token"
             return Response({"data": [{"id": "999", "name": "Intelligent innovation solutions", "access_token": "page-token"},
                                       {"id": "111", "name": "Mt Zion Baptist Church", "access_token": "other-token"}]})
+        if url == fb.API + "me/permissions":
+            resp = Response({"data": [{"permission": "pages_manage_posts", "status": "granted"}]})
+            resp.status_code = 200
+            return resp
         raise AssertionError(url)
     monkeypatch.setattr(fb.requests, "get", fake_get)
 
@@ -127,7 +131,7 @@ def test_owner_connects_and_selects_page(tmp_path, monkeypatch):
         assert {c["id"] for c in choices} == {"999", "111"}
         picked = client.post("/api/v1/facebook/page", json={"page_id": "999"})
         assert picked.status_code == 200 and picked.json()["page_name"] == "Intelligent innovation solutions"
-    assert fb.page() == {"id": "999", "name": "Intelligent innovation solutions", "access_token": "page-token"}
+    assert fb.page() == {"id": "999", "name": "Intelligent innovation solutions", "access_token": "page-token", "scopes": ["pages_manage_posts"]}
 
 
 def test_one_finished_campaign_video_goes_to_the_page_once_and_only_when_verified(tmp_path, monkeypatch):

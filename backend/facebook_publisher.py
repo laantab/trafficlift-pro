@@ -37,6 +37,8 @@ CALLBACK = "/api/v1/facebook/callback"
 # pages_show_list and pages_read_engagement let the owner pick and verify their
 # own Page; pages_manage_posts is what lets TrafficLift publish Reels to it.
 SCOPES = {"pages_show_list", "pages_read_engagement", "pages_manage_posts"}
+# Asked for too, but not required: they let TrafficLift read and answer comments on the Page.
+ANSWER_SCOPES = {"pages_read_user_content", "pages_manage_engagement"}
 MISSING = "Facebook publishing needs a connected Page."
 
 
@@ -104,7 +106,7 @@ def connect(request: Request):
               "browser": hashlib.sha256(browser.encode()).hexdigest(), "expires_at": time.time() + 600})
     url = AUTH_URL + "?" + urlencode({
         "client_id": keys[0], "redirect_uri": str(request.base_url).rstrip("/") + CALLBACK,
-        "response_type": "code", "scope": ",".join(sorted(SCOPES)), "state": state})
+        "response_type": "code", "scope": ",".join(sorted(SCOPES | ANSWER_SCOPES)), "state": state})
     response = RedirectResponse(url, status_code=303, headers={"Cache-Control": "no-store"})
     response.set_cookie(COOKIE, browser, httponly=True, secure=True, samesite="lax", max_age=600, path=CALLBACK)
     return response
@@ -141,7 +143,11 @@ def callback(request: Request, state: str = "", code: str = "", error: str = "")
         accounts = requests.get(API + "me/accounts", params={
             "access_token": user_token, "fields": "id,name,access_token"}, timeout=30, allow_redirects=False)
         accounts.raise_for_status()
-        pages = [{"id": p["id"], "name": p["name"], "access_token": p["access_token"]}
+        granted = requests.get(API + "me/permissions", params={"access_token": user_token},
+                               timeout=30, allow_redirects=False)
+        scopes = sorted(p["permission"] for p in (granted.json().get("data", []) if granted.status_code == 200 else [])
+                        if p.get("status") == "granted")
+        pages = [{"id": p["id"], "name": p["name"], "access_token": p["access_token"], "scopes": scopes}
                  for p in accounts.json().get("data", [])]
     except (requests.RequestException, KeyError, ValueError):
         raise HTTPException(502, "Facebook did not complete the connection. Connect again.")
@@ -166,7 +172,7 @@ def select_page(selection: PageSelection):
     if not chosen:
         raise HTTPException(422, "Choose a Page returned by your Facebook account.")
     store.put("facebook", "owner", {"id": chosen["id"], "name": chosen["name"],
-              "access_token": chosen["access_token"]})
+              "access_token": chosen["access_token"], "scopes": chosen.get("scopes", [])})
     store.pop("facebook", "pending_pages")
     start()
     return {"connected": True, "page_name": chosen["name"]}

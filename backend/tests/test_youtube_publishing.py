@@ -117,7 +117,7 @@ def test_oauth_pkce_browser_binding_single_use_and_encryption(setup, monkeypatch
     client, _, root = setup
     result = client.post('/api/v1/publishing/youtube/connect').json()
     query = parse_qs(urlsplit(result['authorization_url']).query)
-    assert set(query['scope'][0].split()) == youtube.SCOPES
+    assert set(query['scope'][0].split()) == youtube.SCOPES | {youtube.ANSWER_SCOPE}
     assert query['code_challenge_method'] == ['S256']
     state = query['state'][0]
     pending = store.get('oauth', hashlib.sha256(state.encode()).hexdigest())
