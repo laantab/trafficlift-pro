@@ -60,3 +60,12 @@ def test_no_writing_without_budget_images_or_sources(owner,monkeypatch):
     assert owner.post('/api/v1/blog-assistant/2/prepare',json=PAYLOAD,headers={'origin':'https://other.example'}).status_code==403
     with budget.database() as db:db.execute('UPDATE policy SET enabled=0')
     assert owner.post('/api/v1/blog-assistant/2/prepare',json=PAYLOAD).status_code==402
+
+
+def test_tidy_fixes_small_writer_slips():
+    from backend import blog_assistant as a
+    body = '<p>' + 'word ' * 150 + '</p><h2>More</h2><p>end</p>'
+    d = a.tidy({'title': 'A Good Title Here', 'slug': 'A Good Title!', 'description': 'x ' * 120, 'body': body, 'image': 9},
+               {'main_image': 5, 'inside_image_url': 'https://keepitrealnow.com/wp-content/uploads/p.jpg', 'question': 'How do I?'})
+    assert d.image == 5 and d.slug == 'a-good-title' and len(d.description) <= 160
+    assert 'uploads/p.jpg' in d.body

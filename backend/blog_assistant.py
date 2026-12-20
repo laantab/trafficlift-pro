@@ -130,7 +130,23 @@ def write_article(context):
             'alt text. image must equal supplied main_image. Close with a useful linked next step. '
             'No medical/financial/legal advice, no promises of sales, no scripts, styles, embeds or fake testimonials.')},
             {'role': 'user', 'content': encoded}])
-    return blog.Draft.model_validate_json(response.choices[0].message.content or '')
+    return tidy(json.loads(response.choices[0].message.content or '{}'), context)
+
+
+def tidy(data, context):
+    """Small fixes the writer often gets slightly wrong (lengths, slug, picture id), so a good draft is not thrown away."""
+    def cut(text, most):
+        text = re.sub(r'\s+', ' ', str(text or '')).strip()
+        return text if len(text) <= most else text[:most].rsplit(' ', 1)[0].rstrip(' ,;:-') + ('.' if most > 100 else '')
+    title = cut(data.get('title'), 120)
+    slug = re.sub(r'[^a-z0-9]+', '-', str(data.get('slug') or title).lower()).strip('-')[:80].strip('-')
+    body = str(data.get('body') or '')
+    inside = context.get('inside_image_url') or ''
+    if inside and inside not in body:
+        picture = '<p><img src="%s" alt="%s"></p>' % (inside, cut(context.get('question'), 120).replace('"', ''))
+        body = body.replace('</p>', '</p>\n' + picture, 1) if '</p>' in body else picture + body
+    return blog.Draft(title=title, slug=slug, description=cut(data.get('description'), 159), body=body,
+                      image=context.get('main_image'))
 
 
 @router.post('/{n}/prepare')
@@ -201,8 +217,11 @@ def prepare_job(n, main_image, inside_image, identifier):
             raise ValueError('Draft did not preserve approved media')
         job.update(state='review', draft=draft.model_dump(), quality=quality(draft, product, sources, links))
     except Exception as error:
+        import logging
+        logging.getLogger(__name__).exception('Blog draft %s stopped', n)
         job.update(state='needs_attention', message=error.detail if isinstance(error, HTTPException)
-                   else 'Draft preparation stopped. Inspect the attempt; no automatic paid retry or publication occurred.')
+                   else 'Draft preparation stopped (%s). Inspect the attempt; no automatic paid retry or publication occurred.'
+                   % (type(error).__name__ + ': ' + str(error)[:200]))
     save_job(job)
     return job
 
