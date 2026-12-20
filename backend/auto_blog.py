@@ -18,6 +18,7 @@ Safety rules, the same as the hand-made path:
 from contextlib import closing
 import datetime
 import logging
+import json
 import re
 import uuid
 from zoneinfo import ZoneInfo
@@ -296,7 +297,17 @@ def try_again(request: Request):
         if used and int(used[0]) >= 2:
             raise HTTPException(409, "Today's post was already tried again twice.")
         db.execute("INSERT OR REPLACE INTO auto_blog_settings VALUES (?, ?)", ("retried " + day, str(int(used[0]) + 1 if used else 1)))
+        stopped_n = db.execute("SELECT n FROM auto_blog_days WHERE day=?", (day,)).fetchone()[0]
         db.execute("DELETE FROM auto_blog_days WHERE day=?", (day,))
+    # Today's weak draft (never published) may be written again.
+    from backend import blog_assistant
+    if stopped_n:
+        with closing(blog_assistant.database()) as adb:
+            rows = [json.loads(r[0]) for r in adb.execute("SELECT payload FROM drafts WHERE n=? AND state='review'", (stopped_n,))]
+        for job in rows:
+            if not (job.get("quality") or {}).get("local_overlap"):
+                job["state"] = "needs_attention"
+                blog_assistant.save_job(job)
     import threading
     threading.Thread(target=tick, daemon=True).start()
     return {"started": True}
