@@ -179,10 +179,15 @@ def run(day):
     if problem:
         record(day, "waiting", "No post today: " + problem + ".")
         return "waiting"
+    try:
+        from backend import topic_finder
+        topic_finder.refill()
+    except Exception:
+        log.exception("Topic finder failed")
     with closing(database()) as db:
         topic = next_topic(db)
     if not topic:
-        record(day, "waiting", "No topics left. Add new ones on the Blog Writer page.")
+        record(day, "waiting", "No topics left, and the topic finder found no new questions today.")
         return "waiting"
     n = topic["n"]
     record(day, "working", "Writing: " + topic["title"], n)       # before any paid call: never repeated
@@ -243,8 +248,11 @@ def report_lines():
     if data["days"]:
         last = data["days"][0]
         lines.append("- Auto-blog %s: %s%s" % (last["day"], last["note"], (" " + last["url"]) if last.get("url") else ""))
-    if data["on"] and data["topics_left"] <= 3:
-        lines.append("- Auto-blog is running low on topics. Add more on the Blog Writer page.")
+    with closing(database()) as db:
+        new = [r["question"] for r in db.execute(
+            "SELECT question FROM blog_posts WHERE updated=? ORDER BY n",
+            ("added by topic finder " + datetime.date.today().isoformat(),))]
+    lines += ["- NEW TOPIC found today: " + q for q in new]
     return lines
 
 
