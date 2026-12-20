@@ -209,6 +209,9 @@ def run(day):
     quality = job.get("quality") or {}
     if job.get("state") != "review" or not quality.get("passed_structure_checks") or quality.get("local_overlap"):
         why = job.get("message") or "; ".join(quality.get("missing") or []) or "the draft did not pass its checks"
+        if job.get("state") == "review" and not quality.get("local_overlap"):
+            job["state"] = "needs_attention"    # a weak draft: let the topic be written once more
+            blog_assistant.save_job(job)
         record(day, "needs you", "Draft saved for your review, not published (%s): %s" % (why, topic["title"]), n)
         return "needs you"
     try:
@@ -289,9 +292,10 @@ def try_again(request: Request):
         row = db.execute("SELECT state FROM auto_blog_days WHERE day=?", (day,)).fetchone()
         if not row or row[0] != "needs you":
             raise HTTPException(409, "Today's post did not stop, so there is nothing to try again.")
-        if db.execute("SELECT 1 FROM auto_blog_settings WHERE key=?", ("retried " + day,)).fetchone():
-            raise HTTPException(409, "Today's post was already tried again once.")
-        db.execute("INSERT INTO auto_blog_settings VALUES (?, '1')", ("retried " + day,))
+        used = db.execute("SELECT value FROM auto_blog_settings WHERE key=?", ("retried " + day,)).fetchone()
+        if used and int(used[0]) >= 2:
+            raise HTTPException(409, "Today's post was already tried again twice.")
+        db.execute("INSERT OR REPLACE INTO auto_blog_settings VALUES (?, ?)", ("retried " + day, str(int(used[0]) + 1 if used else 1)))
         db.execute("DELETE FROM auto_blog_days WHERE day=?", (day,))
     import threading
     threading.Thread(target=tick, daemon=True).start()

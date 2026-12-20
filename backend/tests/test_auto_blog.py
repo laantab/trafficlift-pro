@@ -73,7 +73,11 @@ def test_failed_draft_is_not_published_or_retried(ready, monkeypatch):
     with closing(blog.database()) as db:
         assert blog.find(db, 2)["status"] == "to write"
     assert ready.calls == []
-    # Next day it moves on to a different topic instead of paying for the same one again.
+    # A weak draft gets one more try; after a second stop it moves on instead of paying again.
+    with closing(auto_blog.database()) as db:
+        assert auto_blog.next_topic(db)["n"] == 2
+    with closing(assistant.database()) as db, db:
+        db.execute("INSERT INTO drafts VALUES('again',2,'needs_attention','{}')")
     with closing(auto_blog.database()) as db:
         assert auto_blog.next_topic(db)["n"] != 2
 

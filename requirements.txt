@@ -41,3 +41,4 @@ pypdfium2>=4.30,<6
 
 # Lays out the PDF Ideas guides (4.x works with the Pillow pinned above).
 reportlab>=4.2,<5
+markdown>=3.5

@@ -69,3 +69,9 @@ def test_tidy_fixes_small_writer_slips():
                {'main_image': 5, 'inside_image_url': 'https://keepitrealnow.com/wp-content/uploads/p.jpg', 'question': 'How do I?'})
     assert d.image == 5 and d.slug == 'a-good-title' and len(d.description) <= 160
     assert 'uploads/p.jpg' in d.body
+
+
+def test_markdown_body_becomes_html():
+    from backend import blog_assistant as a
+    out = a.html_body("Intro **bold** [x](https://a.com)\n\n### Head\n\n- one\n- two\n")
+    assert '<h2>Head</h2>' in out and '<li>one</li>' in out and '<strong>bold</strong>' in out and 'href="https://a.com"' in out
