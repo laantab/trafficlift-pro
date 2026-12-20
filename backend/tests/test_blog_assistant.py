@@ -75,3 +75,12 @@ def test_markdown_body_becomes_html():
     from backend import blog_assistant as a
     out = a.html_body("Intro **bold** [x](https://a.com)\n\n### Head\n\n- one\n- two\n")
     assert '<h2>Head</h2>' in out and '<li>one</li>' in out and '<strong>bold</strong>' in out and 'href="https://a.com"' in out
+
+
+def test_tidy_puts_search_words_in_heading_and_picture():
+    from backend import blog_assistant as a
+    body = '<p>' + 'word ' * 150 + '</p><h2>Other things</h2><p><img src="https://x/y.jpg" alt="nice"></p>'
+    d = a.tidy({'title': 'Gift ideas today', 'slug': 's', 'description': 'd' * 130, 'body': body},
+               {'main_image': 5, 'inside_image_url': 'https://x/y.jpg', 'question': 'What last-minute Christmas gifts can I get today?'})
+    assert '<h2>What last-minute Christmas gifts can I get today?</h2>' in d.body
+    assert 'alt="What last-minute Christmas gifts can I get today?"' in d.body
