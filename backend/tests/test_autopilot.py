@@ -285,3 +285,39 @@ def test_the_strongest_written_opening_wins_and_its_title_is_kept_for_analytics(
     # a title the screen refuses is dropped, and the opening still counts
     monkeypatch.setattr(viral_hooks, "ask", lambda prompt: json.dumps({"options": [{**strong, "title": "The best bedtime book ever"}]}))
     assert viral_hooks.write(product)["title"] == ""
+
+
+REAL_START = autopilot.start
+
+
+def restarted():
+    """What a fresh process looks like: no render running, cut-off jobs marked failed."""
+    if campaign_api.render_lock.locked():
+        campaign_api.render_lock.release()
+    campaign_api.recover_interrupted_jobs()
+
+
+def test_restart_mid_video_makes_it_again_once_the_same_day(tmp_path, monkeypatch):
+    setup(tmp_path, monkeypatch)
+    monkeypatch.setattr(autopilot, "worker", None)
+    monkeypatch.setattr(autopilot.threading, "Thread", lambda **k: type("T", (), {"start": lambda s: None, "is_alive": lambda s: False})())
+    early = datetime(2026, 11, 26, 16, 30, tzinfo=timezone.utc)
+    due = datetime(2026, 11, 26, 17, 1, tzinfo=timezone.utc)
+    autopilot.save(autopilot.Plan(product="holiday", board="123", time="09:00", zone="America/Los_Angeles", enabled=True), now=early)
+    autopilot.tick(due)
+    with campaign_api.database() as db:
+        assert db.execute("SELECT COUNT(*) FROM jobs").fetchone()[0] == 1
+    restarted()
+    REAL_START()   # restart while the video is being made
+    plan = autopilot.plans()[0]
+    assert plan["enabled"] and plan["note"].startswith(autopilot.RETRYING)
+    autopilot.tick(due)   # made again the same day
+    with campaign_api.database() as db:
+        assert db.execute("SELECT COUNT(*) FROM jobs").fetchone()[0] == 2
+    assert autopilot.plans()[0]["note"].startswith(autopilot.RETRYING)
+    restarted()
+    REAL_START()   # a second restart that day: wait for the next posting day
+    assert "next posting day" in autopilot.plans()[0]["note"]
+    autopilot.tick(due)
+    with campaign_api.database() as db:
+        assert db.execute("SELECT COUNT(*) FROM jobs").fetchone()[0] == 2
