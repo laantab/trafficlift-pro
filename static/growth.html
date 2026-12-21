@@ -55,6 +55,16 @@ video{width:100%;max-height:60vh;background:#182625;border-radius:10px}[hidden]{
 <ul id="ytList" class="muted"></ul>
 </section>
 
+<section class="card" id="driveCard">
+<h3 style="margin-top:0">Google Drive copies</h3>
+<p id="driveText" class="muted">Checking Google Drive…</p>
+<p><button type="button" id="driveConnect" hidden>Connect Google Drive</button>
+<a id="driveOpen" target="_blank" rel="noopener" hidden>Open the TrafficLift Videos folder</a></p>
+<ul id="driveList" class="muted"></ul>
+<p><button type="button" class="plain" id="driveOff" hidden>Stop saving to Google Drive</button></p>
+<p id="driveStatus" role="status" class="muted"></p>
+</section>
+
 <h2 id="dayTitle"></h2>
 <p><span class="tag" id="dayCategory"></span><span class="tag" id="dayFormat"></span></p>
 <p class="muted" id="dayHow"></p>
@@ -221,7 +231,18 @@ el('ytConnect').onclick=async()=>{try{const r=await send('/api/v1/publishing/you
 el('ytUse').onclick=async()=>{try{await send('/api/v1/publishing/youtube/channel',{channel_id:el('ytChannel').value,slot:'tips'});el('ytStatus').textContent='Channel saved.';await loadYoutube()}catch(e){el('ytStatus').textContent=e.message}};
 el('ytAuto').onchange=async()=>{try{await send('/api/v1/growth/youtube/settings',{auto:el('ytAuto').checked});el('ytStatus').textContent=el('ytAuto').checked?'On. Each new daily video will post to YouTube Shorts.':'Off. Nothing posts to YouTube on its own.'}catch(e){el('ytStatus').textContent=e.message}};
 el('ytPost').onclick=async()=>{el('ytPost').disabled=true;try{await send('/api/v1/growth/youtube/post',{day:current});el('ytStatus').textContent='Day '+current+' is on its way to YouTube.';await loadYoutube()}catch(e){el('ytStatus').textContent=e.message}finally{el('ytPost').disabled=false}};
-async function load(){render(await api('/api/v1/growth'));showDay(state.day);loadYoutube()}
+async function loadDrive(){
+ try{
+  const d=await api('/api/v1/drive/status');
+  el('driveConnect').hidden=!d.configured||d.connected;el('driveOff').hidden=!d.connected;
+  el('driveOpen').hidden=!d.folder_url;if(d.folder_url)el('driveOpen').href=d.folder_url;
+  el('driveText').textContent=!d.configured?'Google sign-in is not set up on this site.':!d.connected?'Connect Google Drive and every new video TrafficLift makes is saved there too, with its captions. TrafficLift can only see the files it saves.':(d.problem||'On. Each new video is copied to the TrafficLift Videos folder in your Google Drive.');
+  el('driveList').replaceChildren(...d.recent.map(c=>text('li',c.name+' · '+(c.state==='saved'?'saved':c.state==='failed'?'not saved: '+c.problem:'trying again soon'))));
+ }catch(e){el('driveText').textContent=e.message}
+}
+el('driveConnect').onclick=async()=>{try{const r=await send('/api/v1/drive/connect',{});location.assign(r.authorization_url)}catch(e){el('driveStatus').textContent=e.message}};
+el('driveOff').onclick=async()=>{if(!confirm('Stop saving new videos to Google Drive? Videos already there stay.'))return;try{await send('/api/v1/drive/disconnect',{});el('driveStatus').textContent='Stopped.';await loadDrive()}catch(e){el('driveStatus').textContent=e.message}};
+async function load(){render(await api('/api/v1/growth'));showDay(state.day);loadYoutube();loadDrive()}
 el('recheck').onclick=async()=>{try{const r=await send('/api/v1/growth/check',{day:current,lines:lines()});showChecks(r.checks);say(r.ready?'Your script passes every check.':'',false)}catch(e){say(e.message)}};
 async function photo(file){const bitmap=await createImageBitmap(file);const scale=Math.min(1,1400/Math.max(bitmap.width,bitmap.height));const c=document.createElement('canvas');c.width=Math.round(bitmap.width*scale);c.height=Math.round(bitmap.height*scale);c.getContext('2d').drawImage(bitmap,0,0,c.width,c.height);bitmap.close();return c.toDataURL('image/jpeg',.85).split(',')[1]}
 async function watch(id,quiet){

@@ -129,6 +129,10 @@ def callback(request: Request, state: str = '', code: str = '', error: str = '')
     if (not pending or pending['expires_at'] < time.time() or not browser
             or not secrets.compare_digest(pending['browser'], hashlib.sha256(browser.encode()).hexdigest())):
         raise HTTPException(400, 'YouTube connection request expired or belongs to another browser.')
+    if pending.get('purpose') == 'drive':
+        # Google Drive sign-in shares this registered Google callback address.
+        from backend import drive_backup
+        return drive_backup.finish(pending, code, error)
     if store.get('settings', 'oauth_generation') != pending['generation']:
         raise HTTPException(409, 'YouTube connection was superseded or disconnected. Connect again.')
     if error or not code or len(code) > 4096:
