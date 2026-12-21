@@ -67,8 +67,8 @@ def phone_number(raw):
 
 
 class Person(BaseModel):
-    name: str = Field(default="", max_length=120)
-    phone: str = Field(max_length=40)
+    name: str = Field(default="", max_length=300)
+    phone: str = Field(default="", max_length=300)
 
 
 class Import(BaseModel):
