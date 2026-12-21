@@ -86,6 +86,9 @@ class Sent(BaseModel):
 
 
 @router.get("/textout", include_in_schema=False)
+@router.get("/text-out", include_in_schema=False)
+@router.get("/textout/", include_in_schema=False)
+@router.get("/TextOut", include_in_schema=False)
 def page():
     return FileResponse(Path(__file__).resolve().parents[1] / "static" / "text-out.html",
                         headers={"Cache-Control": "no-store"})
