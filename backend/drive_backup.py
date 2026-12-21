@@ -38,6 +38,7 @@ router = APIRouter(prefix="/api/v1/drive")
 log = logging.getLogger(__name__)
 stop = threading.Event()
 worker = None
+last_round = {"at": 0, "found": 0, "result": "not run yet"}
 
 SCOPE = "https://www.googleapis.com/auth/drive.file"
 FILES = "https://www.googleapis.com/drive/v3/files"
@@ -92,7 +93,7 @@ def status(request: Request):
                          "folder_url": ("https://drive.google.com/drive/folders/" + connection["folder_id"])
                          if connection and connection.get("folder_id") else "",
                          "problem": connection.get("problem", "") if connection else "",
-                         "recent": rows}, headers={"Cache-Control": "private, no-store"})
+                         "recent": rows, "last_round": last_round}, headers={"Cache-Control": "private, no-store"})
 
 
 @router.post("/connect")
@@ -145,6 +146,17 @@ def revoke(token):
         youtube.call("POST", "https://oauth2.googleapis.com/revoke", data={"token": token})
     except HTTPException:
         pass
+
+
+@router.post("/check-now")
+def check_now(request: Request):
+    """Run one copy round right away instead of waiting for the next minute."""
+    guard(request, True)
+    try:
+        tick()
+    except Exception as trouble:
+        last_round["result"] = "error: " + type(trouble).__name__ + ": " + str(trouble)[:200]
+    return status(request)
 
 
 @router.post("/disconnect")
@@ -321,12 +333,16 @@ def finished_videos(since):
 
 
 def tick():
+    last_round.update(at=time.time(), found=0, result="checking")
     connection = credentials()
     if not connection:
+        last_round["result"] = "not connected"
         return
     with closing(database()) as db:
         done = {(r["source"], r["identifier"]): dict(r) for r in db.execute("SELECT * FROM copies")}
-    for source, identifier, title, video, text in finished_videos(connection["connected_at"] - BACKFILL):
+    videos = finished_videos(connection["connected_at"] - BACKFILL)
+    last_round.update(found=len(videos), result="done")
+    for source, identifier, title, video, text in videos:
         known = done.get((source, identifier))
         if known and (known["state"] == "saved" or known["tries"] >= MAX_TRIES):
             continue
@@ -361,7 +377,8 @@ def run():
     while not stop.wait(60):
         try:
             tick()
-        except Exception:
+        except Exception as trouble:
+            last_round["result"] = "error: " + type(trouble).__name__ + ": " + str(trouble)[:200]
             log.exception("Drive copy round failed")
 
 
