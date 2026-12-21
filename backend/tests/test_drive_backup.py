@@ -73,7 +73,7 @@ def test_videos_made_before_connecting_are_left_alone(site, monkeypatch):
     calls = []
     monkeypatch.setattr(drive.youtube, "call", fake_google(calls))
     current = store.get("drive", "owner")
-    current["connected_at"] = time.time() + 60
+    current["connected_at"] = time.time() + drive.BACKFILL + 60
     store.put("drive", "owner", current)
     drive.tick()
     assert not calls
@@ -104,3 +104,15 @@ def test_not_connected_does_nothing(site, monkeypatch):
     store.pop("drive", "owner")
     monkeypatch.setattr(drive.youtube, "call", lambda *a, **k: pytest.fail("no Google calls"))
     drive.tick()
+
+
+def test_owner_uploaded_video_is_saved_with_its_product_name(site, monkeypatch):
+    calls = []
+    monkeypatch.setattr(drive.youtube, "call", fake_google(calls))
+    media = site / "publishing" / "media"
+    media.mkdir(parents=True, exist_ok=True)
+    (media / "abc.mp4").write_bytes(b"own video")
+    store.put("media", "up1", {"id": "up1", "media_hash": "abc", "product": {"title": "The AI Economic Shift"}})
+    drive.tick()
+    names = [c[2]["name"] for c in calls if c[1] == drive.UPLOAD]
+    assert any("The AI Economic Shift" in n and n.endswith(".mp4") for n in names)
