@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Text Out · TrafficLift</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Text Out">
+<meta name="theme-color" content="#0b4f8a">
+<link rel="apple-touch-icon" href="/mobile-icon-512.png">
+<link rel="icon" href="/mobile-icon.png">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0f1217);--ink:light-dark(#10131a,#e8eaf0);--mut:light-dark(#5a6070,#9aa1b2);--line:light-dark(#e2e4ea,#262b36);--card:light-dark(#f6f7f9,#161a22);--red:light-dark(#c1121f,#ff5a66);--blue:light-dark(#0b4f8a,#6fb0ff)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 -apple-system,system-ui,Segoe UI,Roboto,sans-serif;overflow-x:clip}
+main{max-width:760px;margin:0 auto;padding:0 16px 90px}
+header{background:#0b4f8a;color:#fff;margin:0 -16px;padding:calc(18px + env(safe-area-inset-top)) 16px 18px}
+h1{font-size:30px;line-height:1.1;margin:0 0 4px}h2{font-size:20px;margin:0 0 8px}
+p{margin:0 0 10px}.mut{color:var(--mut);font-size:14px}header .mut{color:#d6e6f7}
+section{border-top:1px solid var(--line);padding:20px 0}
+button,.btn,select{font:inherit;font-size:16px;min-height:44px;padding:8px 14px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;gap:6px}
+select{width:100%}.pri{background:#0b4f8a!important;border-color:#0b4f8a!important;color:#fff!important}
+textarea,input[type=search]{font:inherit;font-size:16px;width:100%;padding:12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.list{list-style:none;padding:0;margin:10px 0 0}.list li{display:flex;align-items:center;gap:12px;padding:10px 2px;border-bottom:1px solid var(--line)}
+.list input{width:24px;height:24px;accent-color:#0b4f8a;flex:none}.list label{flex:1;display:flex;flex-direction:column;cursor:pointer}.list small{color:var(--mut)}
+.tag{color:var(--red);font-size:13px;flex:none}.note{background:var(--card);border-radius:10px;padding:12px;margin-top:10px}
+.prog{height:10px;background:var(--card);border-radius:99px;overflow:hidden;margin:8px 0}.prog i{display:block;height:100%;background:var(--red);width:0}
+#gate{display:none}.locked #gate{display:block}.locked .app{display:none}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+<header><h1>Text Out</h1><p class="mut">Text your books and products to people you know, from your own phone.</p></header>
+
+<section id="gate"><h2>Sign in first</h2><p>Open Owner Studio on this phone and enter your access code, then come back here.</p><a class="btn pri" href="/owner">Open Owner Studio</a></section>
+
+<div class="app">
+<section>
+<h2>1. What are you sharing?</h2>
+<select id="product" aria-label="Product"></select>
+<p class="mut" style="margin-top:10px"><b>{first}</b> becomes each person's first name. <b>{link}</b> becomes your counted TrafficLift link, so clicks show in Analytics.</p>
+<textarea id="msg" rows="10" aria-label="Text message"></textarea>
+<div class="row" style="margin-top:8px"><button id="save">Save words</button><span class="mut" id="saved"></span></div>
+</section>
+
+<section>
+<h2>2. Your phone list</h2>
+<p class="mut" id="count">No one on your list yet.</p>
+<label class="btn pri" for="file">Add a contacts file</label><input id="file" type="file" accept=".vcf,.csv,.txt,text/vcard,text/csv" hidden>
+<p class="mut" style="margin-top:8px">iPhone: Contacts, tap Lists, press and hold All Contacts, then Export. Or paste names and numbers below.</p>
+<details><summary>Paste names and numbers</summary>
+<textarea id="paste" rows="5" placeholder="Jane Smith, 916-555-1234" style="margin-top:8px"></textarea>
+<button id="addPaste" style="margin-top:8px">Add these</button></details>
+<p class="note" id="result" hidden></p>
+</section>
+
+<section>
+<h2>3. Pick who gets it</h2>
+<input type="search" id="q" placeholder="Search names or numbers" aria-label="Search">
+<div class="row" style="margin-top:8px"><label class="row"><input type="checkbox" id="fresh" checked style="width:22px;height:22px"> Hide people already texted about this</label></div>
+<div class="row" style="margin-top:8px"><button id="all">Select all shown</button><button id="none">Clear</button><span class="mut" id="selCount"></span></div>
+<ul class="list" id="list"></ul>
+</section>
+
+<section>
+<h2>4. Send</h2>
+<p class="mut" id="noSel">Pick people above.</p>
+<div id="sendBox" hidden>
+<div class="prog"><i id="bar"></i></div><p class="mut" id="progTxt"></p>
+<button class="pri" id="batch" style="width:100%;justify-content:center">Send next <span id="bn"></span> with my iPhone shortcut</button>
+<p class="mut" style="margin-top:6px">Sends from your own number, up to 20 at a time so your phone company doesn't flag it. Or tap Text next to each name.</p>
+<ul class="list" id="send"></ul>
+</div>
+<details class="note"><summary><b>Set up the iPhone shortcut (one time)</b></summary>
+<ol>
+<li>Open the <b>Shortcuts</b> app and tap <b>+</b>. Name it exactly <b>TrafficLift Text Out</b>.</li>
+<li>Add <b>Get Dictionary from Input</b> (input: Shortcut Input).</li>
+<li>Add <b>Get Dictionary Value</b>: get Value for key <b>texts</b>.</li>
+<li>Add <b>Repeat with Each</b> (item in Dictionary Value).</li>
+<li>Inside it, add <b>Get Dictionary Value</b> for key <b>text</b> in Repeat Item, then <b>Send Message</b> with that value. For Recipients, use another <b>Get Dictionary Value</b> for key <b>to</b> in Repeat Item.</li>
+<li>Tap the arrow on Send Message and turn off <b>Show When Run</b>.</li>
+</ol>
+<p class="mut">The first run asks once to allow sending. After that, the button above sends the batch.</p>
+</details>
+</section>
+</div>
+</main>
+
+<script>
+{
+const $=i=>document.getElementById(i);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const ios=/iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent);
+let D={products:[],contacts:[],sent:{},batch:20},sel=new Set(),P=0,q='';
+
+async function api(path,opt={}){const r=await fetch('/api/v1/text-out'+path,{credentials:'same-origin',headers:{'Content-Type':'application/json'},...opt});if(r.status===401||r.status===403||r.status===503){document.body.classList.add('locked');throw new Error('locked')}if(!r.ok)throw new Error(await r.text());return r.json()}
+async function load(){D=await api('');document.body.classList.remove('locked');const keep=$('product').value;$('product').innerHTML=D.products.map((p,i)=>`<option value="${i}">${esc(p.name)}</option>`).join('');const i=D.products.findIndex(p=>p.name===keep);P=i>=0?i:Math.max(0,D.products.findIndex(p=>/economic shift/i.test(p.name)));$('product').value=P;$('msg').value=prod().text;render()}
+const prod=()=>D.products[P]||{name:'',text:'',link:''};
+const first=n=>/^\+/.test(n)?'there':(n||'').trim().split(/\s+/)[0]||'there';
+const words=p=>$('msg').value.replaceAll('{first}',first(p.name)).replaceAll('{link}',prod().link);
+const done=()=>new Set(D.sent[prod().name]||[]);
+function pretty(p){const m=p.match(/^\+1(\d{3})(\d{3})(\d{4})$/);return m?`(${m[1]}) ${m[2]}-${m[3]}`:p}
+
+function render(){
+ const got=done();$('count').textContent=D.contacts.length?`${D.contacts.length} people on your list.`:'No one on your list yet.';
+ const t=q.toLowerCase(),d=t.replace(/\D/g,'');
+ const shown=D.contacts.filter(c=>(!$('fresh').checked||!got.has(c.phone))&&(!t||c.name.toLowerCase().includes(t)||(d&&c.phone.includes(d))));
+ $('list').innerHTML=shown.map(c=>`<li><input type="checkbox" id="k${esc(c.phone)}" data-p="${esc(c.phone)}" ${sel.has(c.phone)?'checked':''}><label for="k${esc(c.phone)}">${esc(c.name)}<small>${esc(pretty(c.phone))}</small></label>${got.has(c.phone)?'<span class="tag">Texted</span>':''}</li>`).join('')||`<li class="mut">${D.contacts.length?'No one matches.':'Add your list in step 2.'}</li>`;
+ const picked=D.contacts.filter(c=>sel.has(c.phone));$('selCount').textContent=`${picked.length} picked`;
+ $('noSel').hidden=!!picked.length;$('sendBox').hidden=!picked.length;
+ const n=picked.filter(c=>got.has(c.phone)).length,left=picked.length-n;
+ $('bar').style.width=picked.length?n/picked.length*100+'%':0;$('progTxt').textContent=`${n} of ${picked.length} texted`;
+ $('bn').textContent=Math.min(left,D.batch);$('batch').disabled=!left;
+ $('send').innerHTML=picked.map(c=>{const href=`sms:${c.phone}${ios?'&':'?'}body=${encodeURIComponent(words(c))}`;return `<li><label>${esc(c.name)}<small>${esc(pretty(c.phone))}${got.has(c.phone)?' · texted':''}</small></label><a class="btn ${got.has(c.phone)?'':'pri'}" href="${esc(href)}" data-sent="${esc(c.phone)}">${got.has(c.phone)?'Again':'Text'}</a></li>`}).join('');
+}
+async function markSent(phones){if(!phones.length)return;await api('/sent',{method:'POST',body:JSON.stringify({product:prod().name,phones})});(D.sent[prod().name]??=[]).push(...phones);render()}
+
+function parseVCF(t){const out=[];for(const card of t.split(/BEGIN:VCARD/i).slice(1)){const lines=card.replace(/\r?\n[ \t]/g,'').split(/\r?\n/);let name='',tels=[];for(const l of lines){const k=l.split(':')[0].toUpperCase(),v=l.slice(l.indexOf(':')+1);if(k==='FN')name=v.trim();else if(!name&&k.split(';')[0]==='N'){const p=v.split(';');name=[p[1],p[0]].filter(Boolean).join(' ')}else if(k.startsWith('TEL')||k.includes('.TEL'))tels.push({v,cell:/CELL|MOBILE|IPHONE/.test(k)})}tels.sort((a,b)=>b.cell-a.cell);out.push({name:name.replace(/\\,/g,','),phone:tels[0]?.v||''})}return out}
+function splitCSV(l){const r=[];let c='',q=false;for(const ch of l){if(ch==='"')q=!q;else if(ch===','&&!q){r.push(c);c=''}else c+=ch}r.push(c);return r.map(x=>x.trim())}
+function parseCSV(t){const rows=t.split(/\r?\n/).filter(l=>l.trim());const h=splitCSV(rows[0]||'').map(x=>x.toLowerCase());if(!h.some(x=>/name|phone|mobile/.test(x)))return parseLines(t);const ni=h.findIndex(x=>x==='name'||x==='full name'||x==='display name'),fi=h.findIndex(x=>/first name|given name/.test(x)),li=h.findIndex(x=>/last name|family name/.test(x));const pis=h.map((x,i)=>/phone|mobile|cell/.test(x)&&!/type|label/.test(x)?i:-1).filter(i=>i>=0),mob=pis.filter(i=>/mobile|cell/.test(h[i]));return rows.slice(1).map(l=>{const c=splitCSV(l);const name=ni>=0&&c[ni]?c[ni]:[c[fi],c[li]].filter(Boolean).join(' ');let phone='';for(const i of [...mob,...pis])if(c[i]){phone=c[i].split(':::')[0];break}return{name,phone}})}
+function parseLines(t){return t.split(/\r?\n/).filter(l=>l.trim()).map(l=>{const m=l.match(/(\+?\(?\d[\d\s().-]{6,}\d)/);const phone=m?m[1]:'';const name=l.replace(phone,'').replace(/^[\s,;:\t-]+|[\s,;:\t-]+$/g,'');return{name,phone}})}
+async function addPeople(people){const r=await api('/contacts',{method:'POST',body:JSON.stringify({people})});$('result').hidden=false;$('result').textContent=`Added ${r.added} people. Skipped ${r.duplicates} already on your list and ${r.unusable} without a usable number.`;await load()}
+
+$('product').onchange=e=>{P=+e.target.value;$('msg').value=prod().text;$('saved').textContent='';render()};
+$('msg').oninput=()=>{$('saved').textContent='Not saved yet';render()};
+$('save').onclick=async()=>{await api('/message',{method:'PUT',body:JSON.stringify({product:prod().name,text:$('msg').value})});prod().text=$('msg').value;$('saved').textContent='Saved'};
+$('file').onchange=async e=>{const all=[];for(const f of e.target.files){const t=await f.text();all.push(...(/BEGIN:VCARD/i.test(t)?parseVCF(t):/\.csv$/i.test(f.name)?parseCSV(t):parseLines(t)))}e.target.value='';await addPeople(all)};
+$('addPaste').onclick=async()=>{await addPeople(parseLines($('paste').value));$('paste').value=''};
+$('q').oninput=e=>{q=e.target.value;render()};$('fresh').onchange=render;
+$('list').onchange=e=>{const p=e.target.dataset.p;if(p){e.target.checked?sel.add(p):sel.delete(p);render()}};
+$('all').onclick=()=>{$('list').querySelectorAll('input[data-p]').forEach(i=>sel.add(i.dataset.p));render()};
+$('none').onclick=()=>{sel.clear();render()};
+$('send').onclick=e=>{const a=e.target.closest('[data-sent]');if(a)setTimeout(()=>markSent([a.dataset.sent]),300)};
+$('batch').onclick=()=>{const got=done();const next=D.contacts.filter(c=>sel.has(c.phone)&&!got.has(c.phone)).slice(0,D.batch);if(!next.length)return;const payload=JSON.stringify({texts:next.map(c=>({to:c.phone,text:words(c)}))});location.href='shortcuts://run-shortcut?name='+encodeURIComponent('TrafficLift Text Out')+'&input=text&text='+encodeURIComponent(payload);setTimeout(()=>markSent(next.map(c=>c.phone)),800)};
+load().catch(()=>{});
+}
+</script>
+</body>
+</html>

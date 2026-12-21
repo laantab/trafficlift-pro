@@ -33,7 +33,7 @@ from backend import photo_video_api as studio
 router = APIRouter()
 log = logging.getLogger(__name__)
 CHANNELS = (("x", "X"), ("pinterest", "Pinterest"), ("blog", "Blog"), ("video", "Videos (YouTube and Facebook)"),
-            ("tips", "Tip videos"), ("other", "Anywhere else"))
+            ("tips", "Tip videos"), ("text", "Text messages"), ("other", "Anywhere else"))
 # Programs that open a link to draw its preview card, or to index it, are not people clicking.
 NOT_A_PERSON = re.compile(r"bot|crawl|spider|preview|facebookexternalhit|slurp|pinterest/|whatsapp|telegram|discord|"
                           r"slack|embedly|curl|wget|python-|headless|monitor|scan|fetch|safety|go-http-client|axios|node-fetch|"

@@ -97,7 +97,7 @@ def test_every_saved_product_gets_counted_links_but_amazon_associates_links_stay
         ("Slippers", "https://link.amazon/B00abc", True),
         ("My Book", "https://www.amazon.com/dp/B0HPQFZJQD", False)])
     names = {p["name"]: p for p in owner.get("/api/v1/product-results").json()["products"]}
-    assert names["Comic Book Creator"]["clicks"] == 0 and len(names["Comic Book Creator"]["channels"]) == 6
+    assert names["Comic Book Creator"]["clicks"] == 0 and len(names["Comic Book Creator"]["channels"]) == 7
     assert names["My Book"]["clicks"] == 0                                              # his own book, not an Associates link
     assert names["Slippers"]["clicks"] is None and "Amazon" in names["Slippers"]["clicks_note"]
     assert product_results.counted_link("https://link.amazon/B00abc", "Slippers", "video", True) == "https://link.amazon/B00abc"

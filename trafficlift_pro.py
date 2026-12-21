@@ -901,6 +901,8 @@ app.include_router(newspaper_trials_router)
 # Plain-text daily report fetched by the owner's scheduled email (private key in the address).
 from backend.daily_report import router as daily_report_router
 app.include_router(daily_report_router)
+from backend.text_out import router as text_out_router
+app.include_router(text_out_router)
 
 
 @app.get("/manifest.webmanifest", include_in_schema=False)
