@@ -72,7 +72,7 @@ textarea,input[type=search]{font:inherit;font-size:16px;width:100%;padding:12px;
 <div id="sendBox" hidden>
 <div class="prog"><i id="bar"></i></div><p class="mut" id="progTxt"></p>
 <button class="pri" id="batch" style="width:100%;justify-content:center">Send next <span id="bn"></span> with my iPhone shortcut</button>
-<p class="mut" style="margin-top:6px">Sends from your own number, up to 20 at a time so your phone company doesn't flag it. Or tap Text next to each name.</p>
+<p class="mut" style="margin-top:6px">Only works after you set up the iPhone shortcut below. Sends from your own number, up to 20 at a time. Until then, tap Text next to each name and press send in Messages.</p>
 <ul class="list" id="send"></ul>
 </div>
 <details class="note"><summary><b>Set up the iPhone shortcut (one time)</b></summary>
@@ -115,7 +115,7 @@ function render(){
  const n=picked.filter(c=>got.has(c.phone)).length,left=picked.length-n;
  $('bar').style.width=picked.length?n/picked.length*100+'%':0;$('progTxt').textContent=`${n} of ${picked.length} texted`;
  $('bn').textContent=Math.min(left,D.batch);$('batch').disabled=!left;
- $('send').innerHTML=picked.map(c=>{const href=`sms:${c.phone}${ios?'&':'?'}body=${encodeURIComponent(words(c))}`;return `<li><label>${esc(c.name)}<small>${esc(pretty(c.phone))}${got.has(c.phone)?' · texted':''}</small></label><a class="btn ${got.has(c.phone)?'':'pri'}" href="${esc(href)}" data-sent="${esc(c.phone)}">${got.has(c.phone)?'Again':'Text'}</a></li>`}).join('');
+ $('send').innerHTML=picked.map(c=>{const href=`sms:${c.phone}${ios?'&':'?'}body=${encodeURIComponent(words(c))}`;return `<li><label>${esc(c.name)}<small>${esc(pretty(c.phone))}${got.has(c.phone)?' · texted':''}</small></label><span class="row">${got.has(c.phone)?`<button data-undo="${esc(c.phone)}">Not sent</button>`:''}<a class="btn ${got.has(c.phone)?'':'pri'}" href="${esc(href)}" data-sent="${esc(c.phone)}">${got.has(c.phone)?'Again':'Text'}</a></span></li>`}).join('');
 }
 async function markSent(phones){if(!phones.length)return;await api('/sent',{method:'POST',body:JSON.stringify({product:prod().name,phones})});(D.sent[prod().name]??=[]).push(...phones);render()}
 
@@ -134,8 +134,13 @@ $('q').oninput=e=>{q=e.target.value;render()};$('fresh').onchange=render;
 $('list').onchange=e=>{const p=e.target.dataset.p;if(p){e.target.checked?sel.add(p):sel.delete(p);render()}};
 $('all').onclick=()=>{$('list').querySelectorAll('input[data-p]').forEach(i=>sel.add(i.dataset.p));render()};
 $('none').onclick=()=>{sel.clear();render()};
-$('send').onclick=e=>{const a=e.target.closest('[data-sent]');if(a)setTimeout(()=>markSent([a.dataset.sent]),300)};
-$('batch').onclick=()=>{const got=done();const next=D.contacts.filter(c=>sel.has(c.phone)&&!got.has(c.phone)).slice(0,D.batch);if(!next.length)return;const payload=JSON.stringify({texts:next.map(c=>({to:c.phone,text:words(c)}))});location.href='shortcuts://run-shortcut?name='+encodeURIComponent('TrafficLift Text Out')+'&input=text&text='+encodeURIComponent(payload);setTimeout(()=>markSent(next.map(c=>c.phone)),800)};
+$('send').onclick=e=>{const u=e.target.closest('[data-undo]');if(u)return unmark([u.dataset.undo]);const a=e.target.closest('[data-sent]');if(a)setTimeout(()=>markSent([a.dataset.sent]),300)};
+let pending=[];
+$('batch').onclick=()=>{const got=done();const next=D.contacts.filter(c=>sel.has(c.phone)&&!got.has(c.phone)).slice(0,D.batch);if(!next.length)return;pending=next.map(c=>c.phone);const payload=JSON.stringify({texts:next.map(c=>({to:c.phone,text:words(c)}))});$('ask').hidden=false;location.href='shortcuts://run-shortcut?name='+encodeURIComponent('TrafficLift Text Out')+'&input=text&text='+encodeURIComponent(payload)};
+$('askYes').onclick=async()=>{$('ask').hidden=true;await markSent(pending);pending=[]};
+$('askNo').onclick=()=>{$('ask').hidden=true;pending=[]};
+async function unmark(phones){await api('/sent',{method:'DELETE',body:JSON.stringify({product:prod().name,phones})});const s=new Set(phones);D.sent[prod().name]=(D.sent[prod().name]||[]).filter(p=>!s.has(p));render()}
+$('clearMarks').onclick=()=>unmark([...done()]);
 load().catch(()=>{});
 }
 </script>

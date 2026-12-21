@@ -36,3 +36,10 @@ def test_list_skips_duplicates_and_remembers_who_got_what(tmp_path, monkeypatch)
 def test_book_has_ready_words_and_others_get_a_counted_link():
     assert "amazon.com/dp/B0HWZNXDS1" in text_out.starter("The AI Economic Shift")
     assert "{link}" in text_out.starter("Some Product")
+
+
+def test_marks_can_be_taken_back(tmp_path, monkeypatch):
+    c = client(tmp_path, monkeypatch)
+    c.post("/api/v1/text-out/sent", json={"product": "Book", "phones": ["+19165551234", "+19165550000"]})
+    c.request("DELETE", "/api/v1/text-out/sent", json={"product": "Book", "phones": ["+19165551234"]})
+    assert c.get("/api/v1/text-out").json()["sent"] == {"Book": ["+19165550000"]}
