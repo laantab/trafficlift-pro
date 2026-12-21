@@ -4,8 +4,6 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Text Out · TrafficLift</title>
-<meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Text Out">
 <meta name="theme-color" content="#0b4f8a">
 <link rel="apple-touch-icon" href="/mobile-icon-512.png">
@@ -134,7 +132,7 @@ $('q').oninput=e=>{q=e.target.value;render()};$('fresh').onchange=render;
 $('list').onchange=e=>{const p=e.target.dataset.p;if(p){e.target.checked?sel.add(p):sel.delete(p);render()}};
 $('all').onclick=()=>{$('list').querySelectorAll('input[data-p]').forEach(i=>sel.add(i.dataset.p));render()};
 $('none').onclick=()=>{sel.clear();render()};
-$('send').onclick=e=>{const u=e.target.closest('[data-undo]');if(u)return unmark([u.dataset.undo]);const a=e.target.closest('[data-sent]');if(a)setTimeout(()=>markSent([a.dataset.sent]),300)};
+$('send').onclick=e=>{const u=e.target.closest('[data-undo]');if(u)return unmark([u.dataset.undo]);const a=e.target.closest('[data-sent]');if(a){e.preventDefault();const href=a.getAttribute('href');try{window.top.location.href=href}catch{location.href=href}setTimeout(()=>markSent([a.dataset.sent]),300)}};
 let pending=[];
 $('batch').onclick=()=>{const got=done();const next=D.contacts.filter(c=>sel.has(c.phone)&&!got.has(c.phone)).slice(0,D.batch);if(!next.length)return;pending=next.map(c=>c.phone);const payload=JSON.stringify({texts:next.map(c=>({to:c.phone,text:words(c)}))});$('ask').hidden=false;location.href='shortcuts://run-shortcut?name='+encodeURIComponent('TrafficLift Text Out')+'&input=text&text='+encodeURIComponent(payload)};
 $('askYes').onclick=async()=>{$('ask').hidden=true;await markSent(pending);pending=[]};
