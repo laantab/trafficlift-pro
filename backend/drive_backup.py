@@ -2,7 +2,7 @@
 
 The owner connects Google Drive once from the Growth page. After that, each
 video TrafficLift finishes (Autopilot and Launch Studio videos, and Photo
-Video Studio videos) is uploaded to a "TrafficLift Videos" folder in Drive,
+Video Studio videos, and videos the owner uploads himself) is uploaded to a "TrafficLift Videos" folder in Drive,
 with its post captions beside it as a text file.
 
 Only Google's narrow "drive.file" permission is asked for: TrafficLift can see
@@ -46,6 +46,7 @@ FOLDER_NAME = "TrafficLift Videos"
 FOLDER_TYPE = "application/vnd.google-apps.folder"
 COOKIE = "trafficlift_youtube_oauth"  # Same callback address as YouTube, so the same cookie path.
 MAX_TRIES = 3
+BACKFILL = 24 * 3600  # Videos finished in the day before connecting are copied too.
 
 
 def configured():
@@ -294,6 +295,17 @@ def finished_videos(since):
         if video.is_file() and video.stat().st_mtime >= since:
             found.append(("campaign", job["id"], names.get(job["product"]) or job["product"], video,
                           lambda j=job["id"]: captions(campaign_api.root() / j / "campaign.zip")))
+    # Videos the owner uploaded himself (Launch Studio "use my own video"), such as book videos.
+    media = storage() / "publishing" / "media"
+    try:
+        uploads = store.records("media")
+    except HTTPException:
+        uploads = []
+    for item in uploads:
+        video = media / (str(item.get("media_hash", "")) + ".mp4")
+        if item.get("id") and video.is_file() and video.stat().st_mtime >= since:
+            found.append(("upload", item["id"], (item.get("product") or {}).get("title") or "My video", video,
+                          lambda: ""))
     root = storage()
     if root.is_dir():
         for record_path in root.glob("*/job.json"):
@@ -314,7 +326,7 @@ def tick():
         return
     with closing(database()) as db:
         done = {(r["source"], r["identifier"]): dict(r) for r in db.execute("SELECT * FROM copies")}
-    for source, identifier, title, video, text in finished_videos(connection["connected_at"]):
+    for source, identifier, title, video, text in finished_videos(connection["connected_at"] - BACKFILL):
         known = done.get((source, identifier))
         if known and (known["state"] == "saved" or known["tries"] >= MAX_TRIES):
             continue
