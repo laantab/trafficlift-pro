@@ -56,3 +56,17 @@ def test_a_stop_is_kept_even_when_contacts_are_added_again(tmp_path, monkeypatch
     c.post("/api/v1/text-out/stop", json={"phone": "+19165551234", "stop": False})
     assert c.get("/api/v1/text-out").json()["stopped"] == []
     assert c.post("/api/v1/text-out/stop", json={"phone": "12", "stop": True}).status_code == 422
+
+
+def test_no_amazon_commission_link_goes_into_a_text(tmp_path, monkeypatch):
+    from backend import product_results
+    tagged = "https://www.amazon.com/dp/B0HT84WN6B?tag=me-20"
+    monkeypatch.setattr(product_results, "safe_catalog", lambda: [("Book", tagged, True)])
+    monkeypatch.setattr(product_results, "counted_link", lambda store, *rest: store)
+    c = client(tmp_path, monkeypatch)
+    c.put("/api/v1/text-out/message", json={"product": "Book", "text": "See %s now" % tagged})
+    book = c.get("/api/v1/text-out").json()["products"][0]
+    assert book["link"] == "https://www.amazon.com/dp/B0HT84WN6B"
+    assert book["text"] == "See https://www.amazon.com/dp/B0HT84WN6B now"
+    for other in ("https://shop.example/x?tag=a", "https://www.amazon.com/s?k=lamp"):
+        assert text_out.plain_amazon(other) == other
