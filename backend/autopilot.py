@@ -4,7 +4,11 @@ YouTube Shorts, Facebook and/or Instagram.
 Every video still passes the campaign editor before it can be queued. A video
 the editor holds, or any posting problem, pauses that product's Autopilot until
 the owner turns it back on.
+
+The owner's own finished commercial can also take a turn: it goes out through the
+same steps in place of that day's new video, then comes back every few days.
 """
+import json
 import shutil
 import sqlite3
 import threading
@@ -42,6 +46,9 @@ def database():
                          ("instagram", "INTEGER DEFAULT 0")):
         if column not in have:
             db.execute(f"ALTER TABLE plans ADD COLUMN {column} {kind}")
+    db.execute("""CREATE TABLE IF NOT EXISTS commercials(
+        product TEXT PRIMARY KEY, media TEXT, title TEXT, captions TEXT, synthetic INTEGER,
+        every INTEGER, uses INTEGER DEFAULT 0, last_day TEXT DEFAULT '', job TEXT DEFAULT '')""")
     return db
 
 
@@ -154,6 +161,113 @@ def save(plan, now=None):
     return plans()
 
 
+class Commercial(BaseModel):
+    product: str = Field(min_length=1, max_length=40)
+    media: str = Field(pattern=r"^[0-9a-f]{64}$")   # from "Post my own video"
+    title: str = Field(min_length=1, max_length=100)
+    # A new set of words each time it comes around, so no network sees the same post twice in a row.
+    captions: list[str] = Field(min_length=1, max_length=10)
+    synthetic: bool = False
+    every: int = Field(default=7, ge=2, le=60)
+    now: bool = False
+
+
+@router.get("/commercials", dependencies=[Depends(pinterest_queue.owner)])
+def commercials():
+    with closing(database()) as db:
+        rows = [dict(r) for r in db.execute("SELECT product,title,every,uses,last_day FROM commercials")]
+    names = product_names()
+    return [{**r, "name": names.get(r["product"], "Removed product")} for r in rows]
+
+
+@router.post("/commercial", dependencies=[Depends(pinterest_queue.owner)])
+def save_commercial(ad: Commercial):
+    """Put the owner's own video in a product's rotation. With now, it is the next post."""
+    from backend import publishing_store as store
+    media = store.get("media", ad.media)
+    if not media or media["product"].get("id") != "owner-" + ad.product:
+        raise HTTPException(404, "Load the video for this product first.")
+    captions = [c.strip() for c in ad.captions]
+    if any(not 1 <= len(c) <= 600 or "http" in c.lower() for c in captions):
+        raise HTTPException(422, "Write 1 to 600 characters for each caption. The product link is added for you.")
+    with closing(database()) as db, db:
+        plan = db.execute("SELECT * FROM plans WHERE product=?", (ad.product,)).fetchone()
+        if not plan or not plan["enabled"]:
+            raise HTTPException(409, "Turn on Autopilot for this product first.")
+        if ad.now and plan["job"]:
+            raise HTTPException(409, "Another video is being made for this product. Try again shortly.")
+        db.execute("""INSERT INTO commercials(product,media,title,captions,synthetic,every) VALUES(?,?,?,?,?,?)
+                      ON CONFLICT(product) DO UPDATE SET title=excluded.title, captions=excluded.captions,
+                      synthetic=excluded.synthetic, every=excluded.every,
+                      uses=CASE WHEN commercials.media=excluded.media THEN commercials.uses ELSE 0 END,
+                      last_day=CASE WHEN commercials.media=excluded.media THEN commercials.last_day ELSE '' END,
+                      media=excluded.media""",
+                   (ad.product, ad.media, ad.title.strip(), json.dumps(captions), int(ad.synthetic), ad.every))
+    if ad.now:
+        day = datetime.now(ZoneInfo(plan["zone"])).strftime("%Y-%m-%d")
+        prepare_commercial(ad.product)
+        update(ad.product, last_day=day, note="Sending your commercial…")
+    start()
+    return commercials()
+
+
+@router.post("/commercial/{product}/remove", dependencies=[Depends(pinterest_queue.owner)])
+def remove_commercial(product: str):
+    with closing(database()) as db, db:
+        db.execute("DELETE FROM commercials WHERE product=?", (product,))
+    return commercials()
+
+
+def commercial_due(product, day):
+    with closing(database()) as db:
+        row = db.execute("SELECT * FROM commercials WHERE product=?", (product,)).fetchone()
+    if not row:
+        return False
+    return not row["last_day"] or (datetime.fromisoformat(day) - datetime.fromisoformat(row["last_day"])).days >= row["every"]
+
+
+def prepare_commercial(product):
+    """Set the owner's video out as a finished campaign, so every network posts it the usual way."""
+    from backend import campaign_editor, drive_backup
+    from backend import publishing_store as store
+    with closing(database()) as db:
+        ad = dict(db.execute("SELECT * FROM commercials WHERE product=?", (product,)).fetchone())
+    media = store.get("media", ad["media"])
+    source = campaign_api.studio.storage() / "publishing" / "media" / ((media or {}).get("media_hash", "") + ".mp4")
+    if not media or not source.is_file():
+        raise HTTPException(409, "your commercial's file is missing. Load it again.")
+    with closing(campaign_api.database()) as db:
+        details = json.loads(db.execute("SELECT data FROM products WHERE id=?", (product,)).fetchone()["data"])
+    link = str(campaign_api.counted(details, "video")["destination"])
+    captions = json.loads(ad["captions"])
+    words = captions[ad["uses"] % len(captions)]
+    disclosure = "I earn a commission through this link. " if details.get("affiliate") else ""
+    # The opening line stays first and the link last: Buffer and Pinterest read the caption that way.
+    first, _, rest = words.partition("\n")
+    text = "\n\n".join(p for p in (first.strip(), rest.strip(), (disclosure + details["name"]).strip()) if p) + "\n" + link
+    job = uuid.uuid4().hex
+    folder = campaign_api.root() / job
+    folder.mkdir()
+    shutil.copyfile(source, folder / "video.mp4")
+    with zipfile.ZipFile(folder / "campaign.zip", "w") as archive:
+        for network in ("facebook-reels", "instagram-reels", "tiktok"):
+            archive.writestr(network + ".txt", text)
+    (folder / "shorts.json").write_text(json.dumps({"format": "Commercial", "title": ad["title"], "hook": first.strip(),
+                                                    "description": text}), encoding="utf-8")
+    campaign_editor.receipt(folder, 0, 0)
+    with closing(campaign_api.database()) as db, db:
+        db.execute("INSERT INTO jobs VALUES(?,?,-1,'ready')", (job, product))   # -1: not one of the made openings
+    with closing(drive_backup.database()) as db, db:
+        # The upload itself is already copied to Drive once; do not copy it again for every turn.
+        db.execute("INSERT OR IGNORE INTO copies(source,identifier,name,state,at) VALUES('campaign',?,?,'saved',?)",
+                   (job, ad["title"], time.time()))
+    with closing(database()) as db, db:
+        db.execute("INSERT INTO runs VALUES(?,?,?)", (job, product, time.time()))
+        db.execute("UPDATE commercials SET job=? WHERE product=?", (job, product))
+        db.execute("UPDATE plans SET job=? WHERE product=?", (job, product))
+    return job
+
+
 def update(product, **fields):
     with closing(database()) as db, db:
         db.execute("UPDATE plans SET " + ",".join(k+"=?" for k in fields) + " WHERE product=?",
@@ -235,11 +349,14 @@ def tick(now=None):
                           if status == "held" else "today's video could not be made. Nothing was posted.")
                     continue
                 sent = []
-                if plan["youtube"]:
+                with closing(database()) as db:
+                    ad = db.execute("SELECT * FROM commercials WHERE product=? AND job=?", (product, plan["job"])).fetchone()
+                # YouTube takes one copy of a video, so a commercial goes there only the first time.
+                if plan["youtube"] and not (ad and ad["uses"]):
                     from backend import publishing_api
                     publishing_api.queue_campaign_short(uuid.UUID(plan["job"]), publishing_api.CampaignShort(
                         visibility="public", made_for_kids=bool(plan["kids"]),
-                        synthetic_media=bool(plan["synthetic"]), confirm=True))
+                        synthetic_media=bool(ad["synthetic"] if ad else plan["synthetic"]), confirm=True))
                     sent.append("YouTube Shorts")
                 if plan["pinterest"]:
                     pinterest_queue.schedule(uuid.UUID(plan["job"]), pinterest_queue.Schedule(
@@ -271,7 +388,11 @@ def tick(now=None):
                 except Exception:
                     pass  # Buffer trouble never stops the other networks.
                 update(product, job="", last_job=plan["job"],
-                       note="Sent a new video to " + " and ".join(sent) + " on " + plan["last_day"] + ".")
+                       note="Sent " + ("your commercial" if ad else "a new video") + " to " + " and ".join(sent) + " on " + plan["last_day"] + ".")
+                if ad:
+                    with closing(database()) as db, db:
+                        db.execute("UPDATE commercials SET uses=uses+1, last_day=?, job='' WHERE product=?",
+                                   (plan["last_day"], product))
                 continue
             local = now.astimezone(ZoneInfo(plan["zone"]))
             day = local.strftime("%Y-%m-%d")
@@ -280,6 +401,10 @@ def tick(now=None):
             if plan["weekday"] >= 0 and local.weekday() != plan["weekday"]:
                 continue
             clear_old_videos()
+            if commercial_due(product, day):
+                prepare_commercial(product)
+                update(product, last_day=day, note="Sending your commercial…")
+                continue
             job = uuid.uuid4().hex
             try:
                 campaign_api.launch(product, job, rotate=True)
