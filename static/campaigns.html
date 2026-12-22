@@ -37,7 +37,12 @@
 <label>Audience<select id="ownKids"><option value="">Choose audience</option><option value="no">Not made for kids</option><option value="yes">Made for kids</option></select></label>
 <label>Realistic altered or synthetic content<select id="ownSynthetic"><option value="">Choose disclosure</option><option value="no">No disclosure required</option><option value="yes">Yes, disclose altered or synthetic content</option></select></label>
 <label><input type="checkbox" id="ownConfirm"> I watched the full video, the product and link are right, I have the rights to post it, and it is not already on this channel.</label>
-<button type="button" id="ownPost">Approve and post Short</button> <button type="button" id="ownRefresh">Refresh YouTube status</button><p id="ownYt" role="status"></p></div></details>
+<button type="button" id="ownPost">Approve and post Short</button> <button type="button" id="ownRefresh">Refresh YouTube status</button><p id="ownYt" role="status"></p>
+<h3>Keep it in the rotation</h3><p>Posts this video everywhere this product's Autopilot posts, then brings it back every few days in place of that day's new video. YouTube gets it once.</p>
+<label>Captions, one for each turn, with a blank line between them (the link is added for you)<textarea id="adCaptions" rows="7"></textarea></label>
+<label>Bring it back every<select id="adEvery"><option value="7">7 days</option><option value="3">3 days</option><option value="14">14 days</option></select></label>
+<label><input type="checkbox" id="adNow" checked> Post it now too</label>
+<button type="button" id="adSave">Add to rotation</button><p id="adStatus" role="status"></p></div></details>
 <details id="auto"><summary>Autopilot: post a new video every day or once a week</summary>
 <p>Autopilot makes a fresh video for the product each day, or once a week, and posts it without a manual review. If the video editor stops a video, nothing posts and Autopilot pauses.</p>
 <label>Product<select id="autoProduct"></select></label>
@@ -148,7 +153,7 @@ el('ytPost').onclick=async()=>{
  try{showShort(await post('/api/v1/publishing/campaign/'+el('pinPanel').dataset.id,{visibility:el('ytVisibility').value,made_for_kids:el('ytKids').value==='yes',synthetic_media:el('ytSynthetic').value==='yes',confirm:true}))}
  catch(e){el('ytStatus').textContent=e.message}finally{el('ytPost').disabled=false}
 };
-let ownId='';
+let ownId='',ownProduct='';
 let ttAccount='';
 el('ttCheck').onclick=async()=>{
  el('ttSend').disabled=true;
@@ -174,8 +179,9 @@ el('ownLoad').onclick=async()=>{
  el('ownLoad').disabled=true;el('ownReview').hidden=true;el('ownStatus').textContent='Loading and checking the video…';
  try{
    const zip=/\.zip$/i.test(file.name);
-   const video=await api('/api/v1/publishing/own-video?product='+encodeURIComponent(el('products').value),{method:'POST',headers:{'Content-Type':zip?'application/zip':'video/mp4'},body:file});
-   ownId=video.id;el('ownTitle').value=video.title;el('ownDescription').value=video.description;
+   const product=el('products').value;
+   const video=await api('/api/v1/publishing/own-video?product='+encodeURIComponent(product),{method:'POST',headers:{'Content-Type':zip?'application/zip':'video/mp4'},body:file});
+   ownId=video.id;ownProduct=product;el('ownTitle').value=video.title;el('ownDescription').value=video.description;
    el('ownPlayer').src='/api/v1/publishing/media/'+ownId;el('ownConfirm').checked=false;
    const channels=[];
    for(const slot of ['owner','tips']){try{const state=await api('/api/v1/publishing/status?slot='+slot);const channel=(state.channels||[]).find(c=>c.id===state.channel_id);if(channel)channels.push(new Option(channel.title,slot))}catch(e){}}
@@ -189,6 +195,13 @@ async function loadOwn(){
  try{showShort(await api('/api/v1/publishing/own-video/'+ownId),el('ownYt'))}catch(e){el('ownYt').textContent=e.message}
 }
 el('ownRefresh').onclick=loadOwn;
+el('adSave').onclick=async()=>{
+ if(!el('ownSynthetic').value){el('adStatus').textContent='Choose the altered or synthetic content answer above first.';return}
+ if(!el('ownConfirm').checked){el('adStatus').textContent='Tick the confirmation above after watching the video.';return}
+ el('adSave').disabled=true;
+ try{await post('/api/v1/autopilot/commercial',{product:ownProduct,media:ownId,title:el('ownTitle').value,captions:el('adCaptions').value.split(/\n\s*\n/).map(c=>c.trim()).filter(Boolean),synthetic:el('ownSynthetic').value==='yes',every:Number(el('adEvery').value),now:el('adNow').checked});el('adStatus').textContent=el('adNow').checked?'In the rotation. It starts posting in about a minute.':'In the rotation.'}
+ catch(e){el('adStatus').textContent=e.message}finally{el('adSave').disabled=false}
+};
 el('ownPost').onclick=async()=>{
  if(!el('ownChannel').value){el('ownYt').textContent='Connect a YouTube channel in Launch Studio first.';return}
  if(!el('ownKids').value||!el('ownSynthetic').value){el('ownYt').textContent='Choose the audience and the disclosure first.';return}
