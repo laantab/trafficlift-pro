@@ -43,6 +43,12 @@ def starter(name):
         "More from me: %s\n\nI'd really appreciate your support, and please pass it on!\n- Lonnie" % (name, WEBSITE))
 
 
+def plain_amazon(text):
+    """Amazon forbids commission links in text messages, so the Associates tag comes off here (the store page stays)."""
+    return re.sub(r"(https?://(?:[\w-]+\.)*amazon\.[\w.]+/[^\s?]*)\?(\S*)", lambda m: m[1] + (
+        "" if re.search(r"(?:^|&)tag=", m[2]) else "?" + m[2]), str(text))
+
+
 def database():
     db = sqlite3.connect(campaign_api.root() / "text_out.sqlite", timeout=10)
     db.row_factory = sqlite3.Row
@@ -117,7 +123,8 @@ def state():
             link = product_results.counted_link(store, name, "text", affiliate)
         except Exception:
             link = store
-        products.append({"name": name, "link": link, "text": saved.get(name) or starter(name)})
+        products.append({"name": name, "link": plain_amazon(link),
+                         "text": plain_amazon(saved.get(name) or starter(name))})
     return {"products": products, "contacts": contacts, "sent": sent, "stopped": stopped, "batch": BATCH}
 
 
