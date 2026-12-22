@@ -50,6 +50,8 @@ def database():
     db.execute("CREATE TABLE IF NOT EXISTS messages (product TEXT PRIMARY KEY, text TEXT NOT NULL)")
     db.execute("""CREATE TABLE IF NOT EXISTS sent (product TEXT NOT NULL, phone TEXT NOT NULL, at REAL NOT NULL,
         PRIMARY KEY(product, phone))""")
+    # Kept apart from contacts, so adding the same contacts file again never undoes someone's "stop".
+    db.execute("CREATE TABLE IF NOT EXISTS stopped (phone TEXT PRIMARY KEY, at REAL NOT NULL)")
     return db
 
 
@@ -85,6 +87,11 @@ class Sent(BaseModel):
     phones: list[str] = Field(max_length=500)
 
 
+class Stop(BaseModel):
+    phone: str = Field(max_length=40)
+    stop: bool
+
+
 @router.get("/textout", include_in_schema=False)
 @router.get("/text-out", include_in_schema=False)
 @router.get("/textout/", include_in_schema=False)
@@ -103,6 +110,7 @@ def state():
         sent = {}
         for r in db.execute("SELECT product, phone FROM sent"):
             sent.setdefault(r["product"], []).append(r["phone"])
+        stopped = [r["phone"] for r in db.execute("SELECT phone FROM stopped")]
     products = []
     for name, store, affiliate in product_results.safe_catalog():
         try:
@@ -110,7 +118,7 @@ def state():
         except Exception:
             link = store
         products.append({"name": name, "link": link, "text": saved.get(name) or starter(name)})
-    return {"products": products, "contacts": contacts, "sent": sent, "batch": BATCH}
+    return {"products": products, "contacts": contacts, "sent": sent, "stopped": stopped, "batch": BATCH}
 
 
 @router.post("/api/v1/text-out/contacts", dependencies=owner)
@@ -164,4 +172,18 @@ def unmark_sent(body: Sent):
     with closing(database()) as db, db:
         for phone in body.phones:
             db.execute("DELETE FROM sent WHERE product=? AND phone=?", (body.product, phone))
+    return {"ok": True}
+
+
+@router.post("/api/v1/text-out/stop", dependencies=owner)
+def stop_texting(body: Stop):
+    """Remember that someone asked for no more texts, about any product (or that they changed their mind)."""
+    phone = phone_number(body.phone)
+    if not phone:
+        raise HTTPException(422, "Not a phone number.")
+    with closing(database()) as db, db:
+        if body.stop:
+            db.execute("INSERT OR IGNORE INTO stopped VALUES (?,?)", (phone, time.time()))
+        else:
+            db.execute("DELETE FROM stopped WHERE phone=?", (phone,))
     return {"ok": True}

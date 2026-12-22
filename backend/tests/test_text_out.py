@@ -43,3 +43,16 @@ def test_marks_can_be_taken_back(tmp_path, monkeypatch):
     c.post("/api/v1/text-out/sent", json={"product": "Book", "phones": ["+19165551234", "+19165550000"]})
     c.request("DELETE", "/api/v1/text-out/sent", json={"product": "Book", "phones": ["+19165551234"]})
     assert c.get("/api/v1/text-out").json()["sent"] == {"Book": ["+19165550000"]}
+
+
+def test_a_stop_is_kept_even_when_contacts_are_added_again(tmp_path, monkeypatch):
+    c = client(tmp_path, monkeypatch)
+    jane = {"people": [{"name": "Jane", "phone": "9165551234"}]}
+    c.post("/api/v1/text-out/contacts", json=jane)
+    c.post("/api/v1/text-out/stop", json={"phone": "+19165551234", "stop": True})
+    c.delete("/api/v1/text-out/contacts/+19165551234")
+    c.post("/api/v1/text-out/contacts", json=jane)
+    assert c.get("/api/v1/text-out").json()["stopped"] == ["+19165551234"]
+    c.post("/api/v1/text-out/stop", json={"phone": "+19165551234", "stop": False})
+    assert c.get("/api/v1/text-out").json()["stopped"] == []
+    assert c.post("/api/v1/text-out/stop", json={"phone": "12", "stop": True}).status_code == 422
