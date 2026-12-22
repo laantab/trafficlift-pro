@@ -26,6 +26,10 @@ textarea,input[type=search]{font:inherit;font-size:16px;width:100%;padding:12px;
 .list input{width:24px;height:24px;accent-color:#0b4f8a;flex:none}.list label{flex:1;display:flex;flex-direction:column;cursor:pointer}.list small{color:var(--mut)}
 .tag{color:var(--red);font-size:13px;flex:none}.note{background:var(--card);border-radius:10px;padding:12px;margin-top:10px}
 .prog{height:10px;background:var(--card);border-radius:99px;overflow:hidden;margin:8px 0}.prog i{display:block;height:100%;background:var(--red);width:0}
+.list small.had{color:var(--red)}.stop{font-size:14px;padding:8px 10px;flex:none}
+#dock{position:fixed;left:0;right:0;bottom:0;z-index:5;background:var(--bg);border-top:2px solid #0b4f8a;box-shadow:0 -4px 18px #0003;padding:14px 16px calc(14px + env(safe-area-inset-bottom));max-height:75vh;overflow:auto}
+#dock>div{max-width:728px;margin:0 auto}[hidden]{display:none!important}.locked #dock{display:none}
+.big{width:100%;min-height:56px;font-size:18px;font-weight:600;justify-content:center;margin-top:8px}.docked main{padding-bottom:340px}
 #gate{display:none}.locked #gate{display:block}.locked .app{display:none}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
@@ -41,8 +45,10 @@ textarea,input[type=search]{font:inherit;font-size:16px;width:100%;padding:12px;
 <h2>1. What are you sharing?</h2>
 <select id="product" aria-label="Product"></select>
 <p class="mut" style="margin-top:10px"><b>{first}</b> becomes each person's first name. <b>{link}</b> becomes your counted TrafficLift link, so clicks show in Analytics.</p>
+<p class="mut">Buyers go to: <a id="where" target="_blank" rel="noopener"></a></p>
 <textarea id="msg" rows="10" aria-label="Text message"></textarea>
 <div class="row" style="margin-top:8px"><button id="save">Save words</button><span class="mut" id="saved"></span></div>
+<div class="note" id="noLink" hidden><b>This message has no link to buy.</b><button class="pri big" id="addLink">Add the link</button></div>
 </section>
 
 <section>
@@ -59,7 +65,7 @@ textarea,input[type=search]{font:inherit;font-size:16px;width:100%;padding:12px;
 <section>
 <h2>3. Pick who gets it</h2>
 <input type="search" id="q" placeholder="Search names or numbers" aria-label="Search">
-<div class="row" style="margin-top:8px"><label class="row"><input type="checkbox" id="fresh" checked style="width:22px;height:22px"> Hide people already texted about this</label></div>
+<select id="show" aria-label="Who to show" style="margin-top:8px"><option value="todo"></option><option value="got"></option><option value="all"></option><option value="stop"></option></select>
 <div class="row" style="margin-top:8px"><button id="all">Select all shown</button><button id="none">Clear</button><span class="mut" id="selCount"></span></div>
 <ul class="list" id="list"></ul>
 </section>
@@ -70,8 +76,7 @@ textarea,input[type=search]{font:inherit;font-size:16px;width:100%;padding:12px;
 <div id="sendBox" hidden>
 <div class="prog"><i id="bar"></i></div><p class="mut" id="progTxt"></p>
 <button class="pri" id="batch" style="width:100%;justify-content:center">Send next <span id="bn"></span> with my iPhone shortcut</button>
-<p class="mut" style="margin-top:6px">Only works after you set up the iPhone shortcut below. Sends from your own number, up to 20 at a time. Until then, tap Text next to each name and press send in Messages.</p>
-<div class="note" id="ask" hidden><b>Did your iPhone shortcut send those texts?</b><div class="row" style="margin-top:8px"><button class="pri" id="askYes">Yes, they went</button><button id="askNo">No</button></div></div>
+<p class="mut" style="margin-top:6px">Only works after you set up the iPhone shortcut below. Sends from your own number, up to 20 at a time. Until then, tap Text, press send in Messages, then come back here and tap Sent.</p>
 <ul class="list" id="send"></ul>
 <button id="clearMarks" style="margin-top:12px">Clear all "texted" marks for this product</button>
 </div>
@@ -89,35 +94,87 @@ textarea,input[type=search]{font:inherit;font-size:16px;width:100%;padding:12px;
 </section>
 </div>
 </main>
+<div id="dock" role="region" aria-label="Next step" aria-live="polite" hidden>
+<div id="ask" hidden><b id="askQ"></b><p class="mut" id="askP"></p>
+<button class="pri big" id="askYes">Sent</button><button class="big" id="askNo">Not sent</button>
+<details id="askSome" style="margin-top:10px"><summary>Only some of them went</summary><ul class="list" id="askList"></ul><button class="pri big" id="askPart">Save the ticked ones as sent</button></details>
+<p class="tag" id="askErr"></p></div>
+<div id="nextBox" hidden><p class="mut" id="nextP"></p><a class="btn pri big" id="next" style="margin-top:0"></a></div>
+</div>
 
 <script>
 {
 const $=i=>document.getElementById(i);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const ios=/iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent);
-let D={products:[],contacts:[],sent:{},batch:20},sel=new Set(),P=0,q='';
+let D={products:[],contacts:[],sent:{},stopped:[],batch:20},P=0,q='';
+// Kept on this phone, because an iPhone often reloads this page while Messages is open.
+const keep={get(k){try{return JSON.parse(localStorage.getItem('textout-'+k))}catch{return null}},set(k,v){try{v==null?localStorage.removeItem('textout-'+k):localStorage.setItem('textout-'+k,JSON.stringify(v))}catch{}}};
+let sel=new Set(keep.get('picked')||[]);
+// The texts opened but not yet answered for: {product, phones, names, batch}. Nothing counts as sent until the owner says so.
+let pending=keep.get('pending'),busy=false;
+const setPending=v=>{pending=v;keep.set('pending',v)};
 
-async function api(path,opt={}){const r=await fetch('/api/v1/text-out'+path,{credentials:'same-origin',headers:{'Content-Type':'application/json'},...opt});if(r.status===401||r.status===403||r.status===503){document.body.classList.add('locked');throw new Error('locked')}if(!r.ok)throw new Error(await r.text());return r.json()}
-async function load(){D=await api('');document.body.classList.remove('locked');const keep=$('product').value;$('product').innerHTML=D.products.map((p,i)=>`<option value="${i}">${esc(p.name)}</option>`).join('');const i=D.products.findIndex(p=>p.name===keep);P=i>=0?i:Math.max(0,D.products.findIndex(p=>/economic shift/i.test(p.name)));$('product').value=P;$('msg').value=prod().text;render()}
+async function api(path,opt={}){if(opt.method)writes++;const r=await fetch('/api/v1/text-out'+path,{credentials:'same-origin',headers:{'Content-Type':'application/json'},...opt});if(r.status===401||r.status===403||r.status===503){document.body.classList.add('locked');throw new Error('locked')}if(!r.ok)throw new Error(await r.text());return r.json()}
+async function load(){D=await api('');document.body.classList.remove('locked');const was=prodName||keep.get('product');$('product').innerHTML=D.products.map((p,i)=>`<option value="${i}">${esc(p.name)}</option>`).join('');const i=D.products.findIndex(p=>p.name===was);P=i>=0?i:Math.max(0,D.products.findIndex(p=>/economic shift/i.test(p.name)));$('product').value=P;prodName=prod().name;$('msg').value=prod().draft??prod().text;render()}
+let prodName='',writes=0;
+const WEB='https://www.keepitrealnow.com';
 const prod=()=>D.products[P]||{name:'',text:'',link:''};
 const first=n=>/^\+/.test(n)?'there':(n||'').trim().split(/\s+/)[0]||'there';
 const words=p=>$('msg').value.replaceAll('{first}',first(p.name)).replaceAll('{link}',prod().link);
-const done=()=>new Set(D.sent[prod().name]||[]);
+const done=(name=prod().name)=>new Set(D.sent[name]||[]);
+const stopped=()=>new Set(D.stopped||[]);
 function pretty(p){const m=p.match(/^\+1(\d{3})(\d{3})(\d{4})$/);return m?`(${m[1]}) ${m[2]}-${m[3]}`:p}
 
 function render(){
- const got=done();$('count').textContent=D.contacts.length?`${D.contacts.length} people on your list.`:'No one on your list yet.';
+ const got=done(),no=stopped();for(const p of no)sel.delete(p);keep.set('picked',[...sel]);
+ const ok=D.contacts.filter(c=>!no.has(c.phone)),had=ok.filter(c=>got.has(c.phone)).length,show=$('show').value||'todo';
+ D.products.forEach((p,i)=>{const s=done(p.name),k=ok.filter(c=>s.has(c.phone)).length;$('product').options[i].textContent=`${p.name} (${k} texted, ${ok.length-k} to go)`});
+ [`Not texted yet about this (${ok.length-had})`,`Already texted about this (${had})`,`Everyone (${ok.length})`,`Asked for no more texts (${D.contacts.length-ok.length})`].forEach((t,i)=>$('show').options[i].textContent=t);
+ $('where').textContent=$('where').href=prod().link;$('noLink').hidden=/\{link\}|https?:\/\//.test($('msg').value.replaceAll(WEB,'').replace(/https?:\/\/\S*youtu\S*/g,''));
+ $('count').textContent=D.contacts.length?`${D.contacts.length} people on your list.`:'No one on your list yet.';
  const t=q.toLowerCase(),d=t.replace(/\D/g,'');
- const shown=D.contacts.filter(c=>(!$('fresh').checked||!got.has(c.phone))&&(!t||c.name.toLowerCase().includes(t)||(d&&c.phone.includes(d))));
- $('list').innerHTML=shown.map(c=>`<li><input type="checkbox" id="k${esc(c.phone)}" data-p="${esc(c.phone)}" ${sel.has(c.phone)?'checked':''}><label for="k${esc(c.phone)}">${esc(c.name)}<small>${esc(pretty(c.phone))}</small></label>${got.has(c.phone)?'<span class="tag">Texted</span>':''}</li>`).join('')||`<li class="mut">${D.contacts.length?'No one matches.':'Add your list in step 2.'}</li>`;
+ const shown=D.contacts.filter(c=>(show==='stop'?no.has(c.phone):!no.has(c.phone)&&(show==='all'||got.has(c.phone)===(show==='got')))&&(!t||c.name.toLowerCase().includes(t)||(d&&c.phone.includes(d))));
+ const hist=c=>D.products.filter(p=>done(p.name).has(c.phone)).map(p=>p.name).join(', ');
+ $('list').innerHTML=shown.map(c=>show==='stop'?`<li><label>${esc(c.name)}<small>${esc(pretty(c.phone))}</small></label><button class="stop" data-allow="${esc(c.phone)}">Allow again</button></li>`:`<li><input type="checkbox" id="k${esc(c.phone)}" data-p="${esc(c.phone)}" ${sel.has(c.phone)?'checked':''}><label for="k${esc(c.phone)}">${esc(c.name)}<small>${esc(pretty(c.phone))}</small>${hist(c)?`<small class="had">Texted: ${esc(hist(c))}</small>`:''}</label><button class="stop" data-stop="${esc(c.phone)}">No more texts</button></li>`).join('')||`<li class="mut">${D.contacts.length?'No one matches.':'Add your list in step 2.'}</li>`;
  const picked=D.contacts.filter(c=>sel.has(c.phone));$('selCount').textContent=`${picked.length} picked`;
  $('noSel').hidden=!!picked.length;$('sendBox').hidden=!picked.length;
  const n=picked.filter(c=>got.has(c.phone)).length,left=picked.length-n;
  $('bar').style.width=picked.length?n/picked.length*100+'%':0;$('progTxt').textContent=`${n} of ${picked.length} texted`;
  $('bn').textContent=Math.min(left,D.batch);$('batch').disabled=!left;
- $('send').innerHTML=picked.map(c=>{const href=`sms:${c.phone}${ios?'&':'?'}body=${encodeURIComponent(words(c))}`;return `<li><label>${esc(c.name)}<small>${esc(pretty(c.phone))}${got.has(c.phone)?' · texted':''}</small></label><span class="row">${got.has(c.phone)?`<button data-undo="${esc(c.phone)}">Not sent</button>`:''}<a class="btn ${got.has(c.phone)?'':'pri'}" href="${esc(href)}" data-sent="${esc(c.phone)}">${got.has(c.phone)?'Again':'Text'}</a></span></li>`}).join('');
+ $('send').innerHTML=picked.map(c=>{const href=smsLink(c);return `<li><label>${esc(c.name)}<small>${esc(pretty(c.phone))}${got.has(c.phone)?' · texted':''}</small></label><span class="row">${got.has(c.phone)?`<button data-undo="${esc(c.phone)}">Not sent</button>`:''}<a class="btn ${got.has(c.phone)?'':'pri'}" href="${esc(href)}" data-sent="${esc(c.phone)}">${got.has(c.phone)?'Again':'Text'}</a></span></li>`}).join('');
+ dock();
 }
-async function markSent(phones){if(!phones.length)return;await api('/sent',{method:'POST',body:JSON.stringify({product:prod().name,phones})});(D.sent[prod().name]??=[]).push(...phones);render()}
+function dock(){
+ const got=done(),left=D.contacts.filter(c=>sel.has(c.phone)&&!got.has(c.phone));
+ $('ask').hidden=!pending;$('nextBox').hidden=!!pending||!left.length;$('dock').hidden=!pending&&!left.length;
+ document.body.classList.toggle('docked',!$('dock').hidden);
+ if(pending){const n=pending.phones.length;
+  $('askQ').textContent=pending.batch?`Did your iPhone shortcut send ${n===1?'that text':`all ${n} texts`}?`:`Did you send the text to ${pending.names[0]}?`;
+  $('askP').textContent='About: '+pending.product;$('askYes').textContent=pending.batch&&n>1?'Yes, all sent':'Sent';$('askNo').textContent=pending.batch&&n>1?'No, none sent':'Not sent';
+  $('askSome').hidden=!(pending.batch&&n>1);
+  if($('askList').dataset.for!==pending.phones.join()){$('askList').dataset.for=pending.phones.join();$('askSome').open=false;$('askList').innerHTML=pending.phones.map((p,i)=>`<li><input type="checkbox" id="a${i}" value="${esc(p)}"><label for="a${i}">${esc(pending.names[i])}<small>${esc(pretty(p))}</small></label></li>`).join('')}
+ }else if(left.length){const c=left[0];$('nextP').textContent=`${left.length} left to text about ${prod().name}`;$('next').textContent='Text '+c.name;$('next').dataset.sent=c.phone;$('next').setAttribute('href',smsLink(c))}
+}
+const smsLink=c=>`sms:${c.phone}${ios?'&':'?'}body=${encodeURIComponent(words(c))}`;
+const go=href=>{try{window.top.location.href=href}catch{location.href=href}};
+function openText(a){
+ if(pending)return dock();                       // answer for the last one first
+ const c=D.contacts.find(c=>c.phone===a.dataset.sent);if(!c||stopped().has(c.phone))return;
+ if(done().has(c.phone)&&!confirm(`${c.name} was already texted about ${prod().name}. Text again?`))return;
+ $('askErr').textContent='';setPending({product:prod().name,phones:[c.phone],names:[c.name],batch:false});go(smsLink(c));dock();
+}
+async function answer(phones){
+ if(!pending||busy)return;busy=true;$('askErr').textContent='';
+ try{if(phones.length)await markSent(pending.product,phones);setPending(null)}
+ catch(e){$('askErr').textContent='Not saved. Check your connection and tap again.'}
+ finally{busy=false;render()}
+}
+async function markSent(product,phones){await api('/sent',{method:'POST',body:JSON.stringify({product,phones})});D.sent[product]=[...new Set([...(D.sent[product]||[]),...phones])]}
+async function setStop(phone,stop){await api('/stop',{method:'POST',body:JSON.stringify({phone,stop})});const s=stopped();stop?s.add(phone):s.delete(phone);D.stopped=[...s];render()}
+// Coming back from Messages: pick up what was recorded elsewhere, without touching words being written.
+async function refresh(){const at=writes;try{const n=await api('');if(at!==writes)return;   // something was recorded meanwhile: that is newer
+ D.contacts=n.contacts;D.sent=n.sent;D.stopped=n.stopped;render()}catch{}}
 
 function parseVCF(t){const out=[];for(const card of t.split(/BEGIN:VCARD/i).slice(1)){const lines=card.replace(/\r?\n[ \t]/g,'').split(/\r?\n/);let name='',tels=[];for(const l of lines){const k=l.split(':')[0].toUpperCase(),v=l.slice(l.indexOf(':')+1);if(k==='FN')name=v.trim();else if(!name&&k.split(';')[0]==='N'){const p=v.split(';');name=[p[1],p[0]].filter(Boolean).join(' ')}else if(k.startsWith('TEL')||k.includes('.TEL'))tels.push({v,cell:/CELL|MOBILE|IPHONE/.test(k)})}tels.sort((a,b)=>b.cell-a.cell);out.push({name:name.replace(/\\,/g,','),phone:tels[0]?.v||''})}return out}
 function csvRows(t){const rows=[];let row=[],c='',q=false;for(let i=0;i<t.length;i++){const ch=t[i];if(q){if(ch==='"'){if(t[i+1]==='"'){c+='"';i++}else q=false}else c+=ch}else if(ch==='"')q=true;else if(ch===','){row.push(c.trim());c=''}else if(ch==='\n'||ch==='\r'){if(ch==='\r'&&t[i+1]==='\n')i++;row.push(c.trim());c='';if(row.some(x=>x))rows.push(row);row=[]}else c+=ch}row.push(c.trim());if(row.some(x=>x))rows.push(row);return rows}
@@ -125,22 +182,27 @@ function parseCSV(t){const rows=csvRows(t.replace(/^\uFEFF/,''));const h=(rows[0
 function parseLines(t){return t.split(/\r?\n/).filter(l=>l.trim()).map(l=>{const m=l.match(/(\+?\(?\d[\d\s().-]{6,}\d)/);const phone=m?m[1]:'';const name=l.replace(phone,'').replace(/^[\s,;:\t-]+|[\s,;:\t-]+$/g,'');return{name,phone}})}
 async function addPeople(people){const r=await api('/contacts',{method:'POST',body:JSON.stringify({people})});$('result').hidden=false;$('result').textContent=`Added ${r.added} people. Skipped ${r.duplicates} already on your list and ${r.unusable} without a usable number.`;await load()}
 
-$('product').onchange=e=>{P=+e.target.value;$('msg').value=prod().text;$('saved').textContent='';render()};
-$('msg').oninput=()=>{$('saved').textContent='Not saved yet';render()};
-$('save').onclick=async()=>{await api('/message',{method:'PUT',body:JSON.stringify({product:prod().name,text:$('msg').value})});prod().text=$('msg').value;$('saved').textContent='Saved'};
+$('product').onchange=e=>{P=+e.target.value;prodName=prod().name;keep.set('product',prodName);$('msg').value=prod().draft??prod().text;$('saved').textContent='';render()};
+$('msg').oninput=()=>{prod().draft=$('msg').value;$('saved').textContent='Not saved yet';render()};
+$('addLink').onclick=()=>{$('msg').value=$('msg').value.trimEnd()+'\n\nGet it here: {link}';$('msg').oninput()};
+$('save').onclick=async()=>{await api('/message',{method:'PUT',body:JSON.stringify({product:prod().name,text:$('msg').value})});prod().text=$('msg').value;delete prod().draft;$('saved').textContent='Saved'};
 $('file').onchange=async e=>{const all=[];for(const f of e.target.files){const t=await f.text();all.push(...(/BEGIN:VCARD/i.test(t)?parseVCF(t):/\.csv$/i.test(f.name)?parseCSV(t):parseLines(t)))}e.target.value='';await addPeople(all)};
 $('addPaste').onclick=async()=>{await addPeople(parseLines($('paste').value));$('paste').value=''};
-$('q').oninput=e=>{q=e.target.value;render()};$('fresh').onchange=render;
+$('q').oninput=e=>{q=e.target.value;render()};$('show').onchange=render;
 $('list').onchange=e=>{const p=e.target.dataset.p;if(p){e.target.checked?sel.add(p):sel.delete(p);render()}};
+$('list').onclick=e=>{const b=e.target.closest('[data-stop],[data-allow]');if(!b)return;const p=b.dataset.stop||b.dataset.allow,c=D.contacts.find(c=>c.phone===p);
+ if(confirm(b.dataset.stop?`Never text ${c.name} again, about any product?`:`Did ${c.name} say it is OK to text again?`))setStop(p,!!b.dataset.stop).catch(()=>alert('Not saved. Try again.'))};
 $('all').onclick=()=>{$('list').querySelectorAll('input[data-p]').forEach(i=>sel.add(i.dataset.p));render()};
 $('none').onclick=()=>{sel.clear();render()};
-$('send').onclick=e=>{const u=e.target.closest('[data-undo]');if(u)return unmark([u.dataset.undo]);const a=e.target.closest('[data-sent]');if(a){e.preventDefault();const href=a.getAttribute('href');try{window.top.location.href=href}catch{location.href=href}setTimeout(()=>markSent([a.dataset.sent]),300)}};
-let pending=[];
-$('batch').onclick=()=>{const got=done();const next=D.contacts.filter(c=>sel.has(c.phone)&&!got.has(c.phone)).slice(0,D.batch);if(!next.length)return;pending=next.map(c=>c.phone);const payload=JSON.stringify({texts:next.map(c=>({to:c.phone,text:words(c)}))});$('ask').hidden=false;location.href='shortcuts://run-shortcut?name='+encodeURIComponent('TrafficLift Text Out')+'&input=text&text='+encodeURIComponent(payload)};
-$('askYes').onclick=async()=>{$('ask').hidden=true;await markSent(pending);pending=[]};
-$('askNo').onclick=()=>{$('ask').hidden=true;pending=[]};
+$('send').onclick=e=>{const u=e.target.closest('[data-undo]');if(u)return unmark([u.dataset.undo]);const a=e.target.closest('[data-sent]');if(a){e.preventDefault();openText(a)}};
+$('next').onclick=e=>{e.preventDefault();openText(e.currentTarget)};
+$('batch').onclick=()=>{if(pending)return dock();const got=done();const next=D.contacts.filter(c=>sel.has(c.phone)&&!got.has(c.phone)).slice(0,D.batch);if(!next.length)return;$('askErr').textContent='';setPending({product:prod().name,phones:next.map(c=>c.phone),names:next.map(c=>c.name),batch:true});const payload=JSON.stringify({texts:next.map(c=>({to:c.phone,text:words(c)}))});dock();location.href='shortcuts://run-shortcut?name='+encodeURIComponent('TrafficLift Text Out')+'&input=text&text='+encodeURIComponent(payload)};
+$('askYes').onclick=()=>answer(pending?.phones||[]);
+$('askNo').onclick=()=>answer([]);
+$('askPart').onclick=()=>answer([...$('askList').querySelectorAll('input:checked')].map(i=>i.value));
 async function unmark(phones){await api('/sent',{method:'DELETE',body:JSON.stringify({product:prod().name,phones})});const s=new Set(phones);D.sent[prod().name]=(D.sent[prod().name]||[]).filter(p=>!s.has(p));render()}
-$('clearMarks').onclick=()=>unmark([...done()]);
+$('clearMarks').onclick=()=>{if(confirm(`Forget everyone who was texted about ${prod().name}? They could get it twice.`))unmark([...done()])};
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&D.products.length)refresh()});
 load().catch(()=>{});
 }
 </script>
