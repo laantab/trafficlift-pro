@@ -214,7 +214,7 @@ def queue(source, identifier, title, description, video_path, when=None):
                       VALUES(?,?,?,'scheduled',?,?,?)
                       ON CONFLICT(source,identifier) DO UPDATE SET due=excluded.due, title=excluded.title,
                       description=excluded.description, video_path=excluded.video_path,
-                      state=CASE WHEN reels.state IN ('failed','check feed') THEN 'scheduled' ELSE reels.state END""",
+                      state=CASE WHEN reels.state='failed' THEN 'scheduled' ELSE reels.state END""",
                    (source, identifier, when or time.time(), title, description, str(video_path)))
 
 
@@ -239,6 +239,18 @@ def video_state(video_id):
 
 
 def publish(row):
+    from backend import post_safety
+    grant = page()
+    with closing(database()) as db:
+        history = [(r['video_path'], 'facebook:' + r['source'] + ':' + r['identifier'])
+                   for r in db.execute("SELECT * FROM reels WHERE state NOT IN ('scheduled','uploading')")
+                   if (r['source'], r['identifier']) != (row['source'], row['identifier'])]
+    return post_safety.send('facebook', (grant or {}).get('id'), row['video_path'],
+                            'facebook:' + row['source'] + ':' + row['identifier'],
+                            lambda: _publish_once(row), history)
+
+
+def _publish_once(row):
     media = Path(row["video_path"])
     if not media.is_file():
         raise ValueError("Media changed")

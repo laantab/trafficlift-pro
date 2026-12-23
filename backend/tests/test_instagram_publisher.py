@@ -101,10 +101,14 @@ def test_a_video_instagram_rejects_fails_and_a_lost_confirmation_asks_for_a_look
     ig.queue("campaign", "bad", "Video", "Caption.", site)
     ig.tick()
     assert ig.status_for("campaign", "bad") == "failed"          # nothing was posted; safe to try again
+    site = site.with_name('slow.mp4')
+    site.write_bytes(b'different slow video')
     outcome["container"] = "IN_PROGRESS"
     ig.queue("campaign", "slow", "Video", "Caption.", site)
     ig.tick()
     assert ig.status_for("campaign", "slow") == "failed"         # never became ready, so never published
+    site = site.with_name('lost.mp4')
+    site.write_bytes(b'different lost video')
     outcome["container"] = "FINISHED"
     ig.queue("campaign", "lost", "Video", "Caption.", site)
     ig.tick()

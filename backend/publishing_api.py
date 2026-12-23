@@ -23,6 +23,8 @@ from backend.photo_video_api import storage, video_guard
 from backend.social_exports_api import _ffmpeg, _marketing_url
 
 router = APIRouter(prefix='/api/v1/publishing')
+from backend import post_safety
+router.add_api_route('/post-safety', post_safety.status, methods=['GET'])
 MAX_MEDIA = 90 * 1024 * 1024
 _stop = threading.Event()
 _worker = None

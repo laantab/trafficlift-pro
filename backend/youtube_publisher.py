@@ -232,10 +232,12 @@ def process_job(identifier):
                 raise HTTPException(409, 'Selected channel is no longer authorized.')
             job['session_started'] = True
             event(job, 'uploading')
-            response = call('POST', 'https://www.googleapis.com/upload/youtube/v3/videos',
+            from backend import post_safety
+            response = post_safety.send('youtube', snapshot['channel_id'], media, 'youtube:' + job['id'],
+                lambda: call('POST', 'https://www.googleapis.com/upload/youtube/v3/videos',
                             params={'uploadType': 'resumable', 'part': 'snippet,status'},
                             headers={**headers, 'X-Upload-Content-Length': str(total),
-                                     'X-Upload-Content-Type': 'video/mp4'}, json=metadata(snapshot))
+                                     'X-Upload-Content-Type': 'video/mp4'}, json=metadata(snapshot)))
             if response.status_code not in (200, 201):
                 data(response)
             job['session'] = session_url(response.headers.get('Location', ''))

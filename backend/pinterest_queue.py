@@ -201,7 +201,7 @@ def schedule(campaign: uuid.UUID, selection: Schedule):
                    (key,selection.board,when.timestamp(),product["name"],description[:800],
                     campaign_api.counted(product, "pinterest")["destination"]))
         # The owner may approve again after a Pin that never reached the board.
-        db.execute("UPDATE pins SET state='scheduled', due=? WHERE campaign=? AND board=? AND pin='' AND state IN ('failed','check board')",
+        db.execute("UPDATE pins SET state='scheduled', due=? WHERE campaign=? AND board=? AND pin='' AND state='failed'",
                    (when.timestamp(),key,selection.board))
     return history(campaign)
 
@@ -219,6 +219,16 @@ def change(row, state, pin=""):
 
 
 def publish(row):
+    from backend import post_safety
+    with closing(database()) as db:
+        history = [(campaign_api.root() / r['campaign'] / 'video.mp4', 'pinterest:' + r['campaign'])
+                   for r in db.execute("SELECT * FROM pins WHERE state NOT IN ('scheduled','uploading')")
+                   if (r['campaign'], r['board']) != (row['campaign'], row['board'])]
+    return post_safety.send('pinterest', 'owner', campaign_api.root() / row['campaign'] / 'video.mp4',
+                            'pinterest:' + row['campaign'], lambda: _publish_once(row), history)
+
+
+def _publish_once(row):
     folder = campaign_api.root()/row["campaign"]
     if not verified(folder, "kit") or not verified(folder, "video"):
         raise ValueError("Media changed")
