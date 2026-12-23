@@ -135,3 +135,30 @@ def test_email_stops_trying_after_four_failures_in_a_day(tmp_path, monkeypatch):
         except OSError:
             pass
     assert len(calls) == 4
+
+
+def test_report_names_recent_failed_reels_and_drops_old_ones(tmp_path, monkeypatch):
+    from backend import facebook_publisher, instagram_publisher
+    monkeypatch.setenv("TRAFFICLIFT_VIDEO_DIR", str(tmp_path))
+    monkeypatch.setenv("TRAFFICLIFT_FREE_VIDEO", "1")
+    monkeypatch.delenv("TRAFFICLIFT_REPORT_EMAIL_ZONE", raising=False)
+    now = datetime(2026, 12, 15, 18, 0, tzinfo=timezone.utc).timestamp()
+    day = 86400
+    rows = [("a", now - 7 * day, "failed", "Old Comic"), ("b", now - 1 * day, "failed", "New Comic"),
+            ("c", now - 4 * day, "check feed", "Old Slippers"), ("d", now - 2 * day, "check feed", "New Slippers"),
+            ("e", now - 9 * day, "published and tracked", "Fine One"), ("f", now - 1 * day, "published and tracked", "Fine Two")]
+    with closing(facebook_publisher.database()) as db, db:
+        db.executemany("INSERT INTO reels(source,identifier,due,state,title,description,video_path) "
+                       "VALUES('campaign',?,?,?,?,'','')", rows)
+    assert daily_report.facebook_lines(now) == [
+        "- check feed: 1\n  New Slippers, 2026-12-13", "- failed: 1\n  New Comic, 2026-12-14",
+        "- published and tracked: 2"]
+    text = daily_report.build(refresh=False)
+    assert "Old Comic" not in text and "Old Slippers" not in text
+
+    with closing(instagram_publisher.database()) as db, db:
+        db.execute("INSERT INTO reels(source,identifier,due,state,title,description,video_path) "
+                   "VALUES('campaign','g',?,'check profile','Maya','','')", (now - day,))
+        db.execute("INSERT INTO reels(source,identifier,due,state,title,description,video_path) "
+                   "VALUES('campaign','h',?,'failed','Old Maya','','')", (now - 5 * day,))
+    assert daily_report.instagram_lines(now) == ["- check profile: 1\n  Maya, 2026-12-14"]
