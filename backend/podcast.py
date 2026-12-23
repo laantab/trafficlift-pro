@@ -328,7 +328,7 @@ def gemini_moments(path, seconds, title):
             {"inline_data": {"mime_type": "audio/mpeg", "data": base64.b64encode(small.read_bytes()).decode()}},
             {"text": prompt}]}],
             "generationConfig": {"responseMimeType": "application/json", "temperature": 0.4}}
-        model = os.getenv("GEMINI_TEXT_MODEL", "gemini-2.5-flash")
+        model = os.getenv("GEMINI_TEXT_MODEL", "gemini-3.5-flash-lite")   # 2.5-flash was retired for new users
         reply = requests.post("https://generativelanguage.googleapis.com/v1beta/models/%s:generateContent" % model,
                               json=body, timeout=300, headers={"x-goog-api-key": gemini_media.key()})
         if reply.status_code != 200:
