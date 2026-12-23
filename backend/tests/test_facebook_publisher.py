@@ -68,6 +68,8 @@ def test_rejected_reel_is_flagged_and_slow_processing_is_not(tmp_path, monkeypat
     fb.tick()
     assert fb.status_for("campaign", "slow") == "published and tracked"
 
+    video = video.with_name('rejected.mp4')
+    video.write_bytes(b'different rejected video')
     after_finish.clear()
     after_finish.update({"video_status": "processing", "processing_phase": {"status": "error"}})
     fb.queue("campaign", "bad", "Comic Book Creator", "Caption.", video)

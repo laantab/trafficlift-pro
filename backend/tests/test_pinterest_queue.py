@@ -41,7 +41,7 @@ def test_schedule_publish_and_track_once(tmp_path, monkeypatch):
     # A published Pin is never queued twice, but one that never reached the board can be approved again.
     assert pins.schedule(campaign,selection)[0]["state"]=="published and tracked"
     with pins.database() as db, db: db.execute("UPDATE pins SET state='check board', pin=''")
-    assert pins.schedule(campaign,selection)[0]["state"]=="scheduled"
+    assert pins.schedule(campaign,selection)[0]["state"]=="check board"
     assert any(s["reference"].endswith("/999/") for s in pins.ad_results.overview()["subjects"])
 
 

@@ -208,7 +208,7 @@ def queue_campaign(job, product_key, product_name, board="", skip_pinterest=Fals
             db.execute("""INSERT INTO posts(source,identifier,channel,service,due,state,title,text,video_path,board,url)
                           VALUES('campaign',?,?,?,?,'scheduled',?,?,?,?,?)
                           ON CONFLICT(source,identifier,channel) DO UPDATE SET due=excluded.due,
-                          state=CASE WHEN posts.state='failed' THEN 'scheduled' ELSE posts.state END""",
+                          state=posts.state""",
                        (job, channel["id"], service, when or time.time(), product["name"][:PIN_TITLE], text,
                         str(folder / "video.mp4"), pin_board, link))
             sent.append(SERVICES[service])
@@ -246,6 +246,22 @@ def upload(path, org):
 
 
 def publish(row, uploaded):
+    from backend import post_safety
+    platform = row['service']
+    account = 'owner' if platform == 'pinterest' else row['channel']
+    with closing(database()) as db:
+        history = [(r['video_path'], 'buffer:' + r['source'] + ':' + r['identifier'])
+                   for r in db.execute("SELECT * FROM posts WHERE service=? AND state NOT IN ('scheduled','sending')",
+                                       (platform,))
+                   if (r['source'], r['identifier'], r['channel']) !=
+                      (row['source'], row['identifier'], row['channel']) and
+                      (platform == 'pinterest' or r['channel'] == row['channel'])]
+    return post_safety.send(platform, account, row['video_path'],
+                            'buffer:' + row['source'] + ':' + row['identifier'],
+                            lambda: _publish_once(row, uploaded), history)
+
+
+def _publish_once(row, uploaded):
     org, _ = channels()
     if row["video_path"].endswith(".jpg"):
         # A picture pin from the Pinterest agent: Buffer fetches the picture from this site's public address.
@@ -277,8 +293,10 @@ def tick():
     uploaded = {}
     for row in rows:
         with closing(database()) as db, db:
-            db.execute("UPDATE posts SET state='sending' WHERE source=? AND identifier=? AND channel=?",
-                       (row["source"], row["identifier"], row["channel"]))
+            claimed = db.execute("UPDATE posts SET state='sending' WHERE source=? AND identifier=? AND channel=? AND state='scheduled'",
+                                 (row["source"], row["identifier"], row["channel"])).rowcount
+        if not claimed:
+            continue
         try:
             post_id = publish(row, uploaded)
             state, problem = "published", ""
