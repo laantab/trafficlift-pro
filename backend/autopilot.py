@@ -414,7 +414,8 @@ def tick(now=None):
                 raise
             with closing(database()) as db, db:
                 db.execute("INSERT INTO runs VALUES(?,?,?)", (job, product, time.time()))
-            update(product, last_day=day, job=job, note="Making today's video…")
+            again = (plan["note"] or "").startswith(RETRYING)
+            update(product, last_day=day, job=job, note=plan["note"] if again else "Making today's video…")
         except HTTPException as problem:
             if "already has an approved upload" in str(problem.detail):
                 # The same video was posted before. Skip today rather than stopping the product.
@@ -453,6 +454,9 @@ def run():
             continue
 
 
+RETRYING = "The site restarted, so TrafficLift is making"
+
+
 @router.on_event("startup")
 def start():
     global worker
@@ -460,11 +464,16 @@ def start():
     if not (campaign_api.studio.storage()/"campaigns"/"autopilot.sqlite").exists():
         return
     if not worker or not worker.is_alive():
-        # A video being made when the site restarted cannot finish.
+        # A video being made when the site restarted cannot finish. Make it again once, the same day
+        # (a restart is usually an update going live); a second restart that day waits for the next posting day.
         with closing(database()) as db, db:
-            for row in db.execute("SELECT product FROM plans WHERE job!='' AND enabled=1").fetchall():
-                db.execute("UPDATE plans SET job='', note=? WHERE product=?",
-                           ("The site restarted while making a video. The next one posts on the next posting day.", row[0]))
+            for row in db.execute("SELECT product, note FROM plans WHERE job!='' AND enabled=1").fetchall():
+                if (row[1] or "").startswith(RETRYING):
+                    db.execute("UPDATE plans SET job='', note=? WHERE product=?",
+                               ("The site restarted while making a video. The next one posts on the next posting day.", row[0]))
+                else:
+                    db.execute("UPDATE plans SET job='', last_day='', note=? WHERE product=?",
+                               (RETRYING + " today's video again.", row[0]))
         stop.clear()
         worker = threading.Thread(target=run, daemon=True)
         worker.start()
