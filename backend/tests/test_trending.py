@@ -106,8 +106,8 @@ def test_why_it_works_needs_gemini_then_answers(client, monkeypatch):
     assert client.post("/api/v1/trending/why", json=ask).status_code == 503
     monkeypatch.setattr(gemini_media, "key", lambda: "k")
     text = '{"pattern": "Mistake you are making", "formula": "Name a habit. Say it backfires.", "opening": "You might be making reading harder for your kid without knowing it, so what should you do?"}'
-    monkeypatch.setattr(trending.requests, "post", lambda *a, **k: Reply(200, {"candidates": [{"content": {"parts": [{"text": text}]}}]}))
+    monkeypatch.setattr(gemini_media, "text", lambda prompt: text)
     answer = client.post("/api/v1/trending/why", json=ask).json()
     assert answer["pattern"] == "Mistake you are making" and answer["opening"].startswith("You")
-    monkeypatch.setattr(trending.requests, "post", lambda *a, **k: Reply(200, {"candidates": []}))
+    monkeypatch.setattr(gemini_media, "text", lambda prompt: None)
     assert client.post("/api/v1/trending/why", json=ask).status_code == 502

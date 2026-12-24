@@ -328,7 +328,7 @@ def gemini_moments(path, seconds, title):
             {"inline_data": {"mime_type": "audio/mpeg", "data": base64.b64encode(small.read_bytes()).decode()}},
             {"text": prompt}]}],
             "generationConfig": {"responseMimeType": "application/json", "temperature": 0.4}}
-        model = os.getenv("GEMINI_TEXT_MODEL", "gemini-2.5-flash")
+        model = gemini_media.models("GEMINI_TEXT_MODEL", gemini_media.TEXT_MODELS)[0]
         reply = requests.post("https://generativelanguage.googleapis.com/v1beta/models/%s:generateContent" % model,
                               json=body, timeout=300, headers={"x-goog-api-key": gemini_media.key()})
         if reply.status_code != 200:
@@ -628,7 +628,7 @@ def speak_chunk(chunk, voices):
     else:
         speech = {"multiSpeakerVoiceConfig": {"speakerVoiceConfigs": [
             {"speaker": name, "voiceConfig": {"prebuiltVoiceConfig": {"voiceName": voices[name]}}} for name in names]}}
-    model = os.getenv("GEMINI_TTS_MODEL", "gemini-2.5-flash-preview-tts")
+    model = gemini_media.models("GEMINI_TTS_MODEL", gemini_media.TTS_MODELS)[0]
     for _ in range(3):
         found = gemini_media._ask(model, {"contents": [{"parts": [{"text": prompt}]}], "generationConfig": {
             "responseModalities": ["AUDIO"], "speechConfig": speech}}, 300)

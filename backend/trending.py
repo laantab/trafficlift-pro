@@ -276,16 +276,12 @@ def why_it_works(payload: Why, request: Request):
     from backend import gemini_media
     if not gemini_media.key():
         raise HTTPException(503, "Gemini is not set up, so this button cannot explain posts yet.")
-    import os
-    model = os.getenv("GEMINI_TEXT_MODEL", "gemini-2.5-flash")
-    body = {"contents": [{"parts": [{"text": WHY.format(**payload.model_dump())}]}],
-            "generationConfig": {"responseMimeType": "application/json", "temperature": 0.5}}
     try:
-        reply = requests.post(gemini_media.API % model, json=body, timeout=(5, 60),
-                              headers={"x-goog-api-key": gemini_media.key()})
-        found = json.loads(reply.json()["candidates"][0]["content"]["parts"][0]["text"])
+        found = json.loads(gemini_media.text(WHY.format(**payload.model_dump())) or "{}")
+        if isinstance(found, list):
+            found = found[0] if found else {}
         answer = {field: " ".join(str(found.get(field) or "").split())[:400] for field in ("pattern", "formula", "opening")}
-    except (requests.RequestException, ValueError, LookupError, TypeError, AttributeError):
+    except (ValueError, LookupError, TypeError, AttributeError):
         answer = None
     if not answer or not all(answer.values()):
         raise HTTPException(502, "Gemini did not give a usable answer just now. Please try again.")

@@ -30,3 +30,16 @@ def test_restart_retries_once_then_waits(tmp_path, monkeypatch):
     with closing(autopilot.database()) as db:
         row = db.execute("SELECT last_day, job, note FROM plans").fetchone()
     assert row["last_day"] == "2026-12-18" and row["job"] == "" and "twice" in row["note"]
+
+
+def test_a_shut_down_voice_model_falls_through_to_the_spare(monkeypatch):
+    import numpy as np
+    asked = []
+    monkeypatch.setattr(gemini_media, "key", lambda: "k")
+    monkeypatch.setenv("GEMINI_TTS_MODEL", "old-tts,new-tts")
+    def ask(model, body, timeout):
+        asked.append(model)
+        return None if model == "old-tts" else ((np.ones(24000) * 3000).astype("<i2").tobytes(), "audio/L16")
+    monkeypatch.setattr(gemini_media, "_ask", ask)
+    clips, rate = gemini_media.speech(["one", "two"])
+    assert len(clips) == 2 and asked == ["old-tts", "new-tts", "new-tts"]
