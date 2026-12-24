@@ -330,18 +330,10 @@ def _cards(folder, image_path, record, captions):
 def _voice(folder, captions):
     import numpy as np
     import soundfile as sf
-    import onnxruntime as ort
-    from kokoro_onnx import Kokoro
-    model, voices = dependencies()
-    opts = ort.SessionOptions()
-    opts.intra_op_num_threads = 4
-    engine = Kokoro.from_session(
-        ort.InferenceSession(str(model), sess_options=opts,
-                             providers=["CPUExecutionProvider"]), str(voices))
-    rate = 24000
+    from backend.photo_video import narrate
+    clips, rate = narrate(captions, speed=1.15)
     audio = np.zeros(rate * 15, dtype=np.float32)
-    for ix, text in enumerate(captions):
-        clip, rate = engine.create(text, voice="af_heart", speed=1.15, lang="en-us")
+    for ix, (text, clip) in enumerate(zip(captions, clips)):
         if len(clip) > 4.7 * rate:
             raise ValueError("Premium ad narration exceeds its five-second scene. Shorten the seller facts.")
         start = ix * 5 * rate + int(.18 * rate)

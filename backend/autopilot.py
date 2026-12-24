@@ -31,6 +31,9 @@ worker = None
 KEEP_DAYS = 7
 
 
+RETRYING = "The site restarted while making a video. Trying once more now…"
+
+
 def database():
     db = sqlite3.connect(campaign_api.root() / "autopilot.sqlite", timeout=10)
     db.row_factory = sqlite3.Row
@@ -414,7 +417,8 @@ def tick(now=None):
                 raise
             with closing(database()) as db, db:
                 db.execute("INSERT INTO runs VALUES(?,?,?)", (job, product, time.time()))
-            update(product, last_day=day, job=job, note="Making today's video…")
+            update(product, last_day=day, job=job,
+                   note=RETRYING if plan["note"] == RETRYING else "Making today's video…")
         except HTTPException as problem:
             if "already has an approved upload" in str(problem.detail):
                 # The same video was posted before. Skip today rather than stopping the product.
@@ -462,9 +466,12 @@ def start():
     if not worker or not worker.is_alive():
         # A video being made when the site restarted cannot finish.
         with closing(database()) as db, db:
-            for row in db.execute("SELECT product FROM plans WHERE job!='' AND enabled=1").fetchall():
-                db.execute("UPDATE plans SET job='', note=? WHERE product=?",
-                           ("The site restarted while making a video. The next one posts on the next posting day.", row[0]))
+            for row in db.execute("SELECT product, note FROM plans WHERE job!='' AND enabled=1").fetchall():
+                if row["note"] == RETRYING:  # already tried once; a second restart means wait
+                    db.execute("UPDATE plans SET job='', note=? WHERE product=?",
+                               ("The site restarted twice while making a video. The next one posts on the next posting day.", row[0]))
+                else:
+                    db.execute("UPDATE plans SET job='', last_day='', note=? WHERE product=?", (RETRYING, row[0]))
         stop.clear()
         worker = threading.Thread(target=run, daemon=True)
         worker.start()

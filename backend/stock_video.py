@@ -43,20 +43,8 @@ def overlay(path, name, line, cover, last=False):
 
 
 def speak(lines):
-    import onnxruntime as ort
-    from kokoro_onnx import Kokoro
-    from backend.photo_video import dependencies
-    model, voices = dependencies()
-    options = ort.SessionOptions()
-    options.intra_op_num_threads = 2
-    options.inter_op_num_threads = 1
-    engine = Kokoro.from_session(ort.InferenceSession(str(model), sess_options=options,
-                                 providers=["CPUExecutionProvider"]), str(voices))
-    clips, rate = [], 24000
-    for line in lines:
-        audio, rate = engine.create(line, voice="af_heart", speed=1.0, lang="en-us")
-        clips.append(audio)
-    return clips, rate
+    from backend.photo_video import narrate
+    return narrate(lines)
 
 
 def render_stock_video(directory, product, media, lines):

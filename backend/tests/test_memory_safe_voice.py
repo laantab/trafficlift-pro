@@ -1,0 +1,32 @@
+"""Videos use the Gemini voice when it works; a video cut off by a restart is tried once more. No network."""
+from contextlib import closing
+
+from backend import autopilot, gemini_media, photo_video
+
+
+def test_gemini_voice_is_used_without_loading_the_local_voice(monkeypatch):
+    monkeypatch.setattr(gemini_media, "speech", lambda lines, voice=None: (["clip"] * len(lines), 24000))
+    monkeypatch.setattr(photo_video, "dependencies", lambda: (_ for _ in ()).throw(AssertionError("local voice loaded")))
+    assert photo_video.narrate(["one", "two"]) == (["clip", "clip"], 24000)
+
+
+def test_restart_retries_once_then_waits(tmp_path, monkeypatch):
+    monkeypatch.setenv("TRAFFICLIFT_VIDEO_DIR", str(tmp_path))
+    monkeypatch.setattr(autopilot.threading, "Thread", lambda **k: type("T", (), {"start": lambda s: None, "is_alive": lambda s: True})())
+    monkeypatch.setattr(autopilot.campaign_api.studio, "storage", lambda: tmp_path)
+    (tmp_path / "campaigns").mkdir(exist_ok=True)
+    monkeypatch.setattr(autopilot.campaign_api, "root", lambda: tmp_path / "campaigns")
+    with closing(autopilot.database()) as db, db:
+        db.execute("INSERT INTO plans(product, enabled, last_day, job, note) VALUES('p', 1, '2026-12-18', 'abc', 'Making today''s video…')")
+    autopilot.worker = None
+    autopilot.start()
+    with closing(autopilot.database()) as db:
+        row = db.execute("SELECT last_day, job, note FROM plans").fetchone()
+    assert (row["last_day"], row["job"], row["note"]) == ("", "", autopilot.RETRYING)
+    with closing(autopilot.database()) as db, db:
+        db.execute("UPDATE plans SET job='def', last_day='2026-12-18'")
+    autopilot.worker = None
+    autopilot.start()
+    with closing(autopilot.database()) as db:
+        row = db.execute("SELECT last_day, job, note FROM plans").fetchone()
+    assert row["last_day"] == "2026-12-18" and row["job"] == "" and "twice" in row["note"]

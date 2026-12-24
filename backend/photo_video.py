@@ -250,6 +250,31 @@ def photo_scene_heading(product, caption, scene, scene_count):
     return product if 0 < scene < scene_count - 1 else caption
 
 
+def narrate(lines, local_voice='af_heart', speed=1.0, gemini_voice=None):
+    """Voice clips for each line: Gemini's voice when set up, else the local Kokoro voice.
+
+    Kokoro runs inside the web server and needs more memory than the 512 MB plan has,
+    so it is only a fallback, loaded on one thread and dropped as soon as it is done.
+    """
+    from backend import gemini_media
+    found = gemini_media.speech(list(lines), gemini_voice)
+    if found:
+        return found
+    import gc
+    import onnxruntime as ort
+    from kokoro_onnx import Kokoro
+    model, voices = dependencies()
+    options = ort.SessionOptions(); options.intra_op_num_threads = 1; options.inter_op_num_threads = 1
+    options.enable_cpu_mem_arena = False
+    engine = Kokoro.from_session(ort.InferenceSession(str(model), sess_options=options,
+                                 providers=['CPUExecutionProvider']), str(voices))
+    clips, rate = [], 24000
+    for line in lines:
+        audio, rate = engine.create(line, voice=local_voice, speed=speed, lang='en-us'); clips.append(audio)
+    del engine; gc.collect()
+    return clips, rate
+
+
 def render(image_path, directory, name, benefit, destination, seconds, style, progress, sales_plan=None, extra_images=None):
     sales_plan = sales_plan or build_sales_plan(name, benefit, destination, seconds)
     creative_copy_gate(sales_plan)
@@ -259,8 +284,6 @@ def render(image_path, directory, name, benefit, destination, seconds, style, pr
     from PIL import Image, ImageDraw, ImageFont, ImageOps, ImageFilter
     import numpy as np
     import soundfile as sf
-    import onnxruntime as ort
-    from kokoro_onnx import Kokoro
     model, voices = dependencies()
     root = Path(directory)
     palette = {'warm': ('#221D1A','#FFF5E9','#F3B579'),
@@ -288,16 +311,8 @@ def render(image_path, directory, name, benefit, destination, seconds, style, pr
     spoken_lines=[normalize_narration_measurements(phrase) for phrase in phrases]
     # A Gemini voice when GEMINI_API_KEY is set; otherwise, or on any failure, the free Kokoro voice.
     from backend import gemini_media
-    gemini=gemini_media.speech(spoken_lines)
-    if gemini:
-        clips,rate=gemini
-    else:
-        options=ort.SessionOptions();options.intra_op_num_threads=4;options.inter_op_num_threads=1
-        engine=Kokoro.from_session(ort.InferenceSession(str(model),sess_options=options,providers=['CPUExecutionProvider']),str(voices))
-        clips=[];rate=24000
-        for spoken in spoken_lines:
-            audio,rate=engine.create(spoken,voice='af_heart',speed=1.08,lang='en-us');clips.append(audio)
-    (root/'voice_source.txt').write_text('gemini' if gemini else 'kokoro',encoding='utf-8')
+    clips,rate=narrate(spoken_lines,speed=1.08)
+    (root/'voice_source.txt').write_text('gemini' if gemini_media.key() else 'kokoro',encoding='utf-8')
     lengths=[len(a)/rate for a in clips]
     # Use every recorded phrase. Natural length replaces long silent holds
     # and can extend the requested target instead of cutting the sales script.

@@ -302,26 +302,17 @@ def posts(product, lines):
 
 def render_campaign(directory, product, images, lines):
     import numpy as np
-    import onnxruntime as ort
     import soundfile as sf
-    from kokoro_onnx import Kokoro
     from PIL import Image, ImageDraw, ImageFont, ImageOps
-    from backend.photo_video import dependencies, check_video, check_narration_audio
+    from backend.photo_video import check_video, check_narration_audio
     from backend import campaign_editor as editor
     short = shorts_package(product, lines)
     drafts = posts(product, lines)
     editor.check_copy(product, lines, drafts)
-    model, voices = dependencies()
-    options = ort.SessionOptions()
-    options.intra_op_num_threads = 2
-    options.inter_op_num_threads = 1
-    engine = Kokoro.from_session(ort.InferenceSession(str(model), sess_options=options,
-                                 providers=["CPUExecutionProvider"]), str(voices))
-    clips = []
-    for line in lines:
-        audio, rate = engine.create(line, voice="am_michael" if product.get("story") else "af_heart", speed=.97 if product.get("story") else 1.0, lang="en-us")
-        clips.append(audio)
-    del engine
+    from backend.photo_video import narrate
+    story = bool(product.get("story"))
+    clips, rate = narrate(lines, "am_michael" if story else "af_heart", .97 if story else 1.0,
+                          gemini_voice="Charon" if story else None)
     fontfile = os.getenv("TRAFFICLIFT_FONT") or ("C:/Windows/Fonts/arial.ttf" if os.name == "nt" else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf")
     timeline, tracks = [], []
     for i, (line, clip, img) in enumerate(zip(lines, clips, images)):
