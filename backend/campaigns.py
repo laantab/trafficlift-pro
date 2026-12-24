@@ -137,6 +137,32 @@ NEXT_UP = [
      "Follow for kitchen upgrades worth the money."),
     (("fasting",), "The one mistake most people make on their first fast.", "First Fast",
      "Follow for simple healthy habits that stick."),
+    # Set Dec 24 2026 from Trending Now: the openings of this month's breakout birthday-gift, kids'-gift
+    # and AI-jobs videos (surprise reveals, "the gift every kid wants", "who wins when AI takes your job?").
+    (("day i was born",), "Watch their face when they open the front page from the day they were born.", "The Reveal",
+     "Follow for birthday gifts people remember."),
+    (("day i was born",), "Skip the chocolate box. Give them the day they were born.", "Skip The Chocolate",
+     "Follow for birthday gifts people remember."),
+    (("day i was born",), "You can make this birthday gift at your kitchen table tonight.", "Make It Tonight",
+     "Follow for gifts you can make at home."),
+    (("day i was born",), "Turning 50 this year? See what the world was doing the day you arrived.", "Your Year",
+     "Follow for birthday gifts people remember."),
+    (("comic book creator",), "This is the gift every kid actually wants: a comic where they're the hero.", "They're The Hero",
+     "Follow for gifts kids actually remember."),
+    (("comic book creator",), "Watch your kid's face when they see themselves on the cover.", "On The Cover",
+     "Follow for gifts kids actually remember."),
+    (("comic book creator",), "Your kid's name is on the cover, and they're the superhero inside.", "Their Name",
+     "Follow for gifts kids actually remember."),
+    (("comic book creator",), "Birthday coming up? Make your kid the star of their own comic.", "Birthday Star",
+     "Follow for birthday ideas kids love."),
+    (("economic shift",), "Who actually wins when AI takes your job?", "Who Wins?",
+     "Follow to stay ahead of what AI is doing to work."),
+    (("economic shift",), "Will AI create more jobs than it takes? Most people get this wrong.", "More Jobs?",
+     "Follow to stay ahead of what AI is doing to work."),
+    (("economic shift",), "If AI took your job tomorrow, what would you do first?", "Tomorrow?",
+     "Follow to stay ahead of what AI is doing to work."),
+    (("economic shift",), "Your job is already changing because of AI. Do you know how?", "Already Changing",
+     "Follow to stay ahead of what AI is doing to work."),
 ]
 
 

@@ -15,8 +15,14 @@ def test_next_up_runs_each_opening_once_in_order():
     assert p["name"] in out[-1] and new["cover_text"] == "Your Front Page" and new["next_up"]
     _, out2 = campaigns.with_next_up(p, lines, [out[0]])
     assert out2[0].startswith("This is the gift Grandma")
-    _, out3 = campaigns.with_next_up(p, lines, [out[0], out2[0]])
-    assert out3 == lines
+    used = [out[0], out2[0]]
+    while True:  # the Dec 24 trending openings follow, once each, then the usual openings return
+        _, nxt = campaigns.with_next_up(p, lines, used)
+        if nxt == lines:
+            break
+        assert nxt[0] not in used
+        used.append(nxt[0])
+    assert used[2].startswith("Watch their face") and len(used) == 6
 
 
 def test_other_products_unchanged_and_follow_in_captions():
