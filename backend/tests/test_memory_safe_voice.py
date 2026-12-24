@@ -43,3 +43,12 @@ def test_a_shut_down_voice_model_falls_through_to_the_spare(monkeypatch):
     monkeypatch.setattr(gemini_media, "_ask", ask)
     clips, rate = gemini_media.speech(["one", "two"])
     assert len(clips) == 2 and asked == ["old-tts", "new-tts", "new-tts"]
+
+
+def test_full_scale_gemini_voice_is_brought_down_below_clipping(monkeypatch):
+    import numpy as np
+    monkeypatch.setattr(gemini_media, "key", lambda: "k")
+    loud = (np.sin(np.arange(24000) / 5) * 32767).astype("<i2").tobytes()
+    monkeypatch.setattr(gemini_media, "_ask", lambda model, body, timeout: (loud, "audio/L16"))
+    clips, rate = gemini_media.speech(["one"])
+    assert float(np.abs(clips[0]).max()) <= 0.89 + 1e-6

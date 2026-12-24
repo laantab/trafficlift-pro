@@ -124,6 +124,9 @@ def speech(lines: list[str], voice: str | None = None):
             if pcm.size < RATE // 4 or float(np.abs(pcm).max()) < 0.01:
                 log.warning("Gemini voice clip was empty or silent; using Kokoro")
                 return None
+            loudest = float(np.abs(pcm).max())
+            if loudest > 0.89:  # Gemini 3.8 voices reach full scale; leave headroom so the clipping check passes
+                pcm = pcm * (0.89 / loudest)
             clips.append(pcm)
         return clips, RATE
     except Exception:
