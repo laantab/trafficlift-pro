@@ -132,7 +132,8 @@ def finish(pending, code, error):
         revoke(old["refresh_token"])
     store.put("drive", "owner", {"access_token": tokens["access_token"], "refresh_token": tokens["refresh_token"],
                                  "expires_at": time.time() + int(tokens.get("expires_in", 3600)),
-                                 "connected_at": time.time(), "folder_id": "", "problem": ""})
+                                 "connected_at": time.time(), "folder_id": "", "problem": "",
+                                 "studio_folder": (old or {}).get("studio_folder", "")})
     response = RedirectResponse("/growth?drive=connected", status_code=303)
     response.headers["Cache-Control"] = "no-store"
     response.headers["Referrer-Policy"] = "no-referrer"
@@ -261,6 +262,13 @@ def upload(connection, parent, name, path=None, text=None, mime="video/mp4"):
 def safe_name(value):
     value = re.sub(r"[^\w .,'()&-]+", "", str(value or "Video"), flags=re.UNICODE).strip()
     return re.sub(r"\s+", " ", value)[:80] or "Video"
+
+
+def safe_file(value):
+    """A file name with its ending kept, using only plain characters."""
+    stem, dot, ending = str(value).rpartition(".")
+    return re.sub(r"[^\w .-]+", "", stem if dot else ending, flags=re.UNICODE).strip()[:120] + (
+        "." + re.sub(r"[^a-z0-9]", "", ending.lower())[:5] if dot else "")
 
 
 def captions(archive_path):

@@ -891,6 +891,8 @@ from backend.buffer_publisher import router as buffer_publisher_router
 app.include_router(buffer_publisher_router)
 from backend.drive_backup import router as drive_backup_router
 app.include_router(drive_backup_router)
+from backend.studio_drive import router as studio_drive_router
+app.include_router(studio_drive_router)
 from backend.pinterest_agent import router as pinterest_agent_router
 app.include_router(pinterest_agent_router)
 from backend.trending import router as trending_router
