@@ -7,6 +7,7 @@ read, move or delete anything, and it cannot touch files outside that folder. Go
 both sites to files TrafficLift made.
 """
 import hashlib
+import html
 import re
 import secrets
 import threading
@@ -47,14 +48,21 @@ class File(BaseModel):
 
 
 @router.get("/link")
-def link(request: Request, back: str = "", state: str = ""):
+def link(request: Request, back: str = "", state: str = "", again: int = 0):
     if digest(back) != STUDIO or not re.fullmatch(r"[A-Za-z0-9_-]{20,100}", state):
         raise HTTPException(400, "Start from the Connect button in AMG Creative Studio.")
     try:
         video_guard(request)
     except HTTPException:
-        return HTMLResponse("<p>Open TrafficLift on this device and sign in first. Then press Connect in the studio again.</p>",
-                            status_code=401)
+        # The owner's cookie is not sent on a click that starts on another site, so ask once more from a page of our own.
+        if not again:
+            here = "/api/v1/studio-drive/link?" + urlencode({"back": back, "state": state, "again": 1})
+            return HTMLResponse('<meta name="viewport" content="width=device-width"><h1>Save studio backups to your Google Drive?</h1>'
+                                '<p>AMG Creative Studio will be able to add files to its own folder. Nothing else.</p>'
+                                '<p><a href="%s">Yes, connect it</a></p>' % html.escape(here), status_code=401,
+                                headers={"X-Frame-Options": "DENY", "Cache-Control": "no-store"})
+        return HTMLResponse('<p><a href="/owner">Open TrafficLift</a> on this device and sign in first. '
+                            'Then press Connect in the studio again.</p>', status_code=401)
     if not store.get("drive", "owner"):
         return HTMLResponse("<p>Connect Google Drive on TrafficLift's Growth page first.</p>", status_code=409)
     code = secrets.token_urlsafe(32)

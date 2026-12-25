@@ -73,7 +73,10 @@ def save(web, key=KEY, home=HOME, **more):
 def test_only_the_owner_can_link_and_only_to_the_studio(web):
     assert web.get("/api/v1/studio-drive/link", params={"back": "https://evil.example", "state": STATE}).status_code == 400
     web.owner["in"] = False
-    assert web.get("/api/v1/studio-drive/link", params={"back": HOME, "state": STATE}).status_code == 401
+    first = web.get("/api/v1/studio-drive/link", params={"back": HOME, "state": STATE})
+    assert first.status_code == 401 and "Yes, connect it" in first.text and "again=1" in first.text
+    second = web.get("/api/v1/studio-drive/link", params={"back": HOME, "state": STATE, "again": 1})
+    assert second.status_code == 401 and "sign in first" in second.text
     assert store.get("studio_code", "owner") is None
 
 
