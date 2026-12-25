@@ -29,9 +29,9 @@ strong.title{display:block;font-size:19px;margin:2px 0 4px}.tag{display:inline-b
 <button type="button" id="pilotActivate">Activate approved spending limit</button><button type="button" id="pilotPause">Pause paid pilot work</button>
 </details>
 <div class="card"><strong>Weekly guide writer</strong>
-<p class="muted">Every Monday morning TrafficLift picks the best question, writes a guide, and has the automatic editor check it. Nothing is sold until you say yes.</p>
+<p class="muted">Claude writes one guide each Monday and hands it in here. The automatic editor checks it. Nothing is sold until you say yes.</p>
 <p id="weekly" role="status">Loading…</p>
-<button type="button" id="weeklyNow">Write one now</button><button type="button" class="plain" id="weeklySwitch">Turn off</button>
+<details><summary class="muted">TrafficLift’s own built-in writer (backup)</summary><p class="muted">Its drafts have been too short to sell, so it is off. The editor still checks anything it writes.</p><button type="button" class="plain" id="weeklyNow">Write one now</button><button type="button" class="plain" id="weeklySwitch">Turn on</button></details>
 </div>
 <div class="card">
 <label for="topic"><strong>1. Pick a topic</strong></label><br>
@@ -154,7 +154,7 @@ el('go').onclick=async()=>{
 function showPilot(d){el('pilotStatus').textContent=(d.enabled?'Active':d.configured?'Paused or ended':'Not activated')+' · Maximum reserved this period: $'+(d.period_reserved_cents/100).toFixed(2)+' · Total reserved: $'+(d.reserved_ceiling_cents/100).toFixed(2)+'. Actual provider charges are not imported.';el('pilotActivate').disabled=d.enabled;el('pilotPause').disabled=!d.enabled}
 for(const [id,path] of [['pilotActivate','activate'],['pilotPause','pause']])el(id).onclick=async()=>{el(id).disabled=true;try{showPilot(await api('/api/v1/pilot-budget/'+path,{}))}catch(e){say(e.message);el(id).disabled=false}};
 let weekly={};
-function showWeekly(d){weekly=d;const last=d.guides[0];el('weekly').textContent=(d.on?'On':'Off')+' · '+(last?last.note:'The first guide is written next Monday.');
+function showWeekly(d){weekly=d;const last=d.guides[0];el('weekly').textContent=last?last.note:'The first guide arrives next Monday.';
  el('weeklySwitch').textContent=d.on?'Turn off':'Turn on';el('weeklyNow').disabled=d.busy||(last&&last.state==='working');
  if(last&&last.state==='working')setTimeout(async()=>{showWeekly(await api('/api/v1/auto-guide'));if(weekly.guides[0].state!=='working')render(await api('/api/v1/pdf-ideas'))},15000)}
 el('weeklySwitch').onclick=async()=>{try{showWeekly(await api('/api/v1/auto-guide',{on:!weekly.on}))}catch(e){say(e.message)}};

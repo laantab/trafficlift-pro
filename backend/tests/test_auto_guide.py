@@ -41,6 +41,7 @@ def site(tmp_path, monkeypatch):
                        (problem, score, status))
     client = TestClient(server.app)
     client.post("/api/v1/owner-device/enter")
+    client.post("/api/v1/auto-guide", json={"on": True})
     return client
 
 
@@ -150,3 +151,52 @@ def test_write_now_is_limited_and_a_held_guide_can_be_written_again(site, monkey
 def test_small_slips_in_the_answer_are_tidied():
     made = ag.Chapters.model_validate(ag.tidy({"sections": [{"heading": "The shoes by the door " * 8, "body": "One.\n\nTwo.", "steps": ["Go now"] * 14, "table": None}]}))
     assert made.sections[0].body == ["One.", "Two."] and len(made.sections[0].steps) == 12 and len(made.sections[0].heading) <= 90
+
+
+def handed_in(extra=""):
+    pages = [{"heading": "Printable: Checklist", "body": ["Tick each one."], "checklist": ["Got close first"] * 8, "printable": True}]
+    return {"problem": QUESTION, "topic": "Parenting", "guide": {
+        "title": "Say It Once", "subtitle": "How to get kids to listen the first time", "sections": [chapter(n, extra) for n in range(1, 11)] + pages,
+        "sources": [{"name": "CDC", "title": "Tips", "url": "https://www.cdc.gov/x", "supports": "Clear directions."}]}}
+
+
+def test_a_guide_handed_in_needs_the_key_and_gets_the_same_editor_and_question_once(site, monkeypatch):
+    calls = writer(monkeypatch, [{"verdict": "pass", "notes": ["Specific and kind."]}])
+    monkeypatch.setattr(pdf_ideas, "link_opens", lambda url: True)
+    monkeypatch.setattr(ag.threading, "Thread", lambda target, args, daemon: type("T", (), {"start": lambda self: target(*args)})())
+    visitor = TestClient(server.app)
+    assert visitor.post("/api/v1/auto-guide/drop", json=handed_in(), headers={"X-Guide-Key": ""}).status_code == 404
+    key = {"X-Guide-Key": site.post("/api/v1/auto-guide/key").json()["key"]}
+    assert visitor.get("/api/v1/auto-guide/drop").status_code == 404
+    assert visitor.get("/api/v1/auto-guide/drop", headers=key).json()["ideas"] == [QUESTION]
+    refused = visitor.post("/api/v1/auto-guide/drop", json=handed_in(" Studies show 90% obey."), headers=key)
+    assert refused.status_code == 422 and "statistics" in refused.json()["detail"]
+    assert visitor.post("/api/v1/auto-guide/drop", json=handed_in(), headers=key).status_code == 200
+    wednesday = MONDAY + datetime.timedelta(days=2)
+    assert ag.tick(wednesday) == "reading"
+    assert guides()[0]["state"] == "ready", guides()
+    assert set(calls) == {"Verdict"}                               # read by the editor, never rewritten
+    saved = site.get("/api/v1/pdf-ideas").json()["saved"][0]
+    assert saved["id"] == 4 and saved["editor"]["state"] == "ready", saved["editor"]
+    assert ag.tick(wednesday) is None                              # once only
+    told = visitor.get("/api/v1/auto-guide/drop", headers=key).json()
+    assert told["answered"][0]["title"] == "Say It Once" and told["recent"][0]["review"]["verdict"] == "pass"
+
+
+def test_the_built_in_writer_is_off_until_turned_on(site):
+    with closing(ag.database()) as db, db:
+        db.execute("DELETE FROM settings WHERE key='auto_guide_on'")
+    assert ag.tick(MONDAY) is None
+
+
+def test_on_the_live_setup_outsiders_cannot_make_a_key_and_the_key_cannot_approve_or_answer(site, monkeypatch):
+    key = {"X-Guide-Key": site.post("/api/v1/auto-guide/key").json()["key"]}
+    monkeypatch.setenv("TRAFFICLIFT_HOSTED_VIDEO", "1")
+    monkeypatch.setenv("TRAFFICLIFT_HOSTED_VIDEO_ACCESS_TOKEN", "s" * 40)
+    visitor = TestClient(server.app)
+    assert visitor.get("/api/v1/auto-guide/drop").status_code == 404
+    assert visitor.get("/api/v1/auto-guide/drop", headers=key).status_code == 200
+    for path, body in (("/api/v1/auto-guide/key", None), ("/api/v1/pdf-ideas/4/approve", None), ("/api/v1/auto-guide/now", {}),
+                       ("/api/v1/auto-guide", {"on": True}), ("/api/v1/scoreboard/questions/1", {"answer": "yes"}),
+                       ("/api/v1/pdf-ideas/4/market", {"link": "https://payhip.com/b/abcd"})):
+        assert visitor.post(path, json=body, headers=key).status_code == 401, path

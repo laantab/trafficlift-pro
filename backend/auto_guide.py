@@ -6,6 +6,10 @@ A guide that does not pass gets one round of repairs and a second reading; if it
 pass it is held back. A guide that passes becomes one yes-or-no question for the owner. Nothing is
 sold, listed or posted without that yes.
 
+A guide can also arrive already written, through a private drop-off that needs its own key: {"problem", "topic",
+"guide"}. Claude writes those each week. They are kept in the site's private storage, never in this repository,
+which is public. The key can only hand in a draft and read back what the editor said. A handed-in guide gets the same editor, the same checks and the same yes-or-no question.
+
 Once an approved guide has its store link, it is put to work: its blog post is already on the Blog
 Writer's list, and this adds its videos (once a week) and its Pinterest pins.
 
@@ -16,11 +20,14 @@ Safety rules:
 """
 from contextlib import closing
 import datetime
+import hmac
 import json
 import logging
 import os
 import re
+import secrets
 import threading
+from pathlib import Path
 from typing import Literal
 from zoneinfo import ZoneInfo
 
@@ -47,6 +54,11 @@ BLOCKED = re.compile(
     r"car seats?|bab(y|ies)|newborns?|infants?|pregnan\w*|money|invest\w*|loans?|debts?|tax\w*|legal|lawyer|drugs?|vap\w*|alcohol|"
     r"sex\w*|porn\w*|guns?|died|death|grie\w*)\b", re.I)
 lock = threading.Lock()
+DROPS_A_DAY = 4
+
+
+def incoming():
+    return pdf_ideas.studio.storage() / "guides-in"
 
 
 def now_here():
@@ -61,8 +73,9 @@ def database():
 
 
 def is_on(db):
+    """The built-in writer. Off unless the owner turns it on: its drafts were too thin to sell (24 Dec 2026)."""
     row = db.execute("SELECT value FROM settings WHERE key='auto_guide_on'").fetchone()
-    return not row or row[0] != "0"
+    return bool(row) and row[0] == "1"
 
 
 def week_of(now):
@@ -268,6 +281,8 @@ def plain(guide, only=None):
         lines += section.body + ["- " + line for line in section.steps + section.checklist + section.lines]
         if section.table:
             lines.append("Blank table: " + ", ".join(section.table.columns))
+    if guide.sources:
+        lines.append("\nSources listed at the back: " + "; ".join("%s (%s)" % (s.name, s.supports) for s in guide.sources))
     return "\n".join(lines)
 
 
@@ -341,12 +356,12 @@ def allowance_problem():
     return "this month's writing allowance is used up" if used + MOST_CENTS > budget.LIMITS["writing"] else None
 
 
-def keep(idea, guide, verdict):
+def keep(idea, guide, verdict, links=None):
     review = {"verdict": verdict.verdict, "date": now_here().date().isoformat(),
               "notes": ["Read by TrafficLift's automatic editor (AI), not by a person."] + [pdf_ideas.short(n, 480) for n in verdict.notes if n.strip()]}
     with closing(database()) as db, db:
-        db.execute("UPDATE pdf_ideas SET status='ready', guide=?, links='{}', review=?, approved=NULL WHERE id=?",
-                   (guide.model_dump_json(), json.dumps(review), idea["id"]))
+        db.execute("UPDATE pdf_ideas SET status='ready', guide=?, links=?, review=?, approved=NULL WHERE id=?",
+                   (guide.model_dump_json(), json.dumps(links or {}), json.dumps(review), idea["id"]))
 
 
 def run(week, now=None, again=None):
@@ -386,10 +401,15 @@ def run(week, now=None, again=None):
         log.warning("AUTOGUIDE stopped: %s", why)
         record(week, "held", "The writer's draft was not usable, so nothing was saved: " + question)
         return "held"
+    return finish(week, idea, guide, verdict, failed)
+
+
+def finish(week, idea, guide, verdict, failed, links=None):
+    """Keep the guide with its review, then ask the owner or hold it back."""
     count = len(plain(guide).split())
     if count < MIN_WORDS and verdict.verdict == "pass":
         verdict = Verdict(verdict="changes", notes=verdict.notes + ["Only %d words; too short to sell." % count])
-    keep(idea, guide, verdict)
+    keep(idea, guide, verdict, links)
     if verdict.verdict != "pass" or failed:
         record(week, "held", "“%s” did not pass the editor, so it is held back." % guide.title)
         return "held"
@@ -397,6 +417,47 @@ def run(week, now=None, again=None):
     record(week, "ready", "“%s” passed the editor and is waiting for your yes." % guide.title)
     log.warning("AUTOGUIDE ready %s", idea["id"])
     return "ready"
+
+
+def waiting_file():
+    """The oldest guide file not looked at yet, or None."""
+    if not incoming().is_dir():
+        return None
+    with closing(database()) as db:
+        seen = {row[0] for row in db.execute("SELECT week FROM auto_guides WHERE week LIKE 'file-%'")}
+    return next((path for path in sorted(incoming().glob("*.json")) if "file-" + path.stem not in seen), None)
+
+
+def take_in(path):
+    """One guide that arrived written: the measured checks, the AI editor, then the owner's question. Never rewritten here."""
+    week = "file-" + path.stem
+    record(week, "working", "Checking a new guide…")
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        problem, topic = str(data["problem"]).strip()[:160], str(data.get("topic") or TOPICS[0])[:60]
+        guide = pdf_ideas.Guide.model_validate(data["guide"])
+    except (ValueError, KeyError, TypeError):
+        record(week, "held", "The guide file %s could not be read." % path.name)
+        return "held"
+    stop = allowance_problem()
+    if stop:
+        record(week, "held", "“%s” is written, but the editor could not read it: %s." % (guide.title, stop))
+        return "held"
+    with closing(database()) as db, db:
+        row = db.execute("SELECT * FROM pdf_ideas WHERE lower(problem)=lower(?)", (problem,)).fetchone()
+        if row and row["approved"]:                                  # never touch a guide already approved for sale
+            db.execute("UPDATE auto_guides SET state='held', note=? WHERE week=?", ("An approved guide already answers: " + problem, week))
+            return "held"
+        idea = {"id": row["id"] if row else db.execute(
+            "INSERT INTO pdf_ideas (topic, problem, score, sources, proof, status) VALUES (?,?,50,'[]','[]','saved')", (topic, problem)).lastrowid}
+        db.execute("UPDATE auto_guides SET idea=? WHERE week=?", (idea["id"], week))
+    links = {source.url: pdf_ideas.link_opens(source.url) for source in guide.sources}
+    failed = [item for item in pdf_ideas.editor_checks(guide.model_dump(), problem, links) if not item["ok"]]
+    try:
+        verdict = read(guide, problem)
+    except ValueError:
+        verdict = Verdict(verdict="changes", notes=["The editor could not finish its reading."])
+    return finish(week, idea, guide, verdict, failed, links)
 
 
 def ask_owner(idea, guide, count):
@@ -489,12 +550,12 @@ def launch_ready():
             db.execute("UPDATE auto_guides SET state=?, note=? WHERE week=?", (state, note, row["week"]))
 
 
-def safely(week, now=None, again=None):
+def safely(week, now=None, again=None, path=None):
     """Run one week, one at a time, and always leave a plain note."""
     if not lock.acquire(blocking=False):
         return None
     try:
-        return run(week, now, again)
+        return take_in(path) if path else run(week, now, again)
     except HTTPException as stop:
         record(week, "held", "Stopped: %s" % stop.detail)
         return "held"
@@ -509,6 +570,10 @@ def safely(week, now=None, again=None):
 def tick(now=None):
     """Called every half minute by the Autopilot worker."""
     launch_ready()
+    path = None if lock.locked() else waiting_file()
+    if path:
+        threading.Thread(target=safely, args=("file-" + path.stem, None, None, path), daemon=True).start()
+        return "reading"
     now = now or now_here()
     if now.weekday() != RUN_DAY or not RUN_HOUR <= now.hour < LAST_HOUR:
         return None
@@ -523,13 +588,13 @@ def tick(now=None):
 # ── Reports and the switch ───────────────────────────────────────────────────
 def summary():
     with closing(database()) as db:
-        return {"on": is_on(db), "runs_at": "Monday 7 AM Pacific", "busy": lock.locked(),
+        return {"on": is_on(db), "runs_at": "Monday morning", "busy": lock.locked(),
                 "guides": [dict(r) for r in db.execute("SELECT week, idea, state, note, at FROM auto_guides ORDER BY rowid DESC LIMIT 8")]}
 
 
 def report_lines():
     data = summary()
-    lines = ["- %s. Writes one guide every Monday." % ("ON" if data["on"] else "OFF")]
+    lines = ["- One new guide a week, checked by the automatic editor. Nothing is sold without your yes."]
     lines += ["- Latest: " + row["note"] for row in data["guides"][:1]]
     lines += ["- NEEDS A PAYHIP PAGE: " + row["note"] for row in data["guides"][1:] if row["state"] == "approved"]
     return lines
@@ -551,6 +616,63 @@ def switch(payload: Switch, request: Request):
     with closing(database()) as db, db:
         db.execute("INSERT OR REPLACE INTO settings VALUES ('auto_guide_on', ?)", ("1" if payload.on else "0",))
     return summary()
+
+
+# ── The private drop-off for guides written elsewhere ─────────────────────────
+class Dropped(BaseModel):
+    problem: str = Field(min_length=15, max_length=140)
+    topic: str = Field(default="Parenting", min_length=2, max_length=60)
+    guide: pdf_ideas.Guide
+
+
+def key_holder(request):
+    with closing(database()) as db:
+        row = db.execute("SELECT value FROM settings WHERE key='guide_drop_key'").fetchone()
+    given = request.headers.get("x-guide-key", "")
+    if not row or not hmac.compare_digest(given.encode(), row[0].encode()):
+        raise HTTPException(404, "Not found.")
+
+
+@router.post("/api/v1/auto-guide/key")
+def new_key(request: Request):
+    """Owner only: a fresh drop-off key. The old one stops working."""
+    pdf_ideas.studio.video_guard(request)
+    key = secrets.token_urlsafe(32)
+    with closing(database()) as db, db:
+        db.execute("INSERT OR REPLACE INTO settings VALUES ('guide_drop_key', ?)", (key,))
+    return {"key": key}
+
+
+@router.get("/api/v1/auto-guide/drop")
+def drop_status(request: Request):
+    """What a guide writer needs: the questions already answered, some good ones waiting, and the editor's last notes."""
+    key_holder(request)
+    with closing(database()) as db:
+        rows = db.execute("SELECT * FROM pdf_ideas ORDER BY score DESC, id").fetchall()
+        done = [row for row in rows if row["guide"]]
+        made = [pdf_ideas.words(row["problem"]) for row in done]
+        recent = [dict(r) for r in db.execute("SELECT week, idea, state, note, at FROM auto_guides ORDER BY rowid DESC LIMIT 6")]
+        reviews = {row["id"]: json.loads(row["review"]) for row in done if row["review"]}
+    for item in recent:
+        item["review"] = reviews.get(item["idea"])
+    return {"answered": [{"problem": row["problem"], "title": json.loads(row["guide"])["title"], "approved": bool(row["approved"])} for row in done],
+            "ideas": [row["problem"] for row in rows if not row["guide"] and suitable(row, made)][:10], "recent": recent}
+
+
+@router.post("/api/v1/auto-guide/drop")
+def drop(payload: Dropped, request: Request):
+    """Hand in one written guide. It is only a draft: the editor reads it next, and only the owner can approve it."""
+    key_holder(request)
+    folder, day = incoming(), now_here().date().isoformat()
+    folder.mkdir(parents=True, exist_ok=True)
+    if len(list(folder.glob(day + "-*.json"))) >= DROPS_A_DAY:
+        raise HTTPException(429, "That is enough guides for one day.")
+    failed = [item for item in failed_checks(payload.guide.model_copy(update={"sources": []}), payload.problem)]
+    if failed:
+        raise HTTPException(422, "Fix these first: " + "; ".join("%s (%s)" % (item["name"], item["detail"]) for item in failed))
+    name = "%s-%s.json" % (day, secrets.token_hex(4))
+    (folder / name).write_text(payload.model_dump_json(), encoding="utf-8")
+    return {"received": payload.guide.title, "week": "file-" + name[:-5], "next": "The editor reads it within a few minutes."}
 
 
 class Again(BaseModel):
