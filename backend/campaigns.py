@@ -326,6 +326,50 @@ def posts(product, lines):
     }
 
 
+def repair_muxed_narration(directory, rate, seconds):
+    """Keep AAC reconstruction peaks below the clipping gate without another render.
+
+    Source WAV headroom alone does not bound peaks after lossy AAC encoding.
+    Measure decoded float samples (before PCM quantization can clip them), then
+    if needed remux only audio from the original WAV at a lower gain.
+    """
+    import numpy as np
+
+    def decoded_peak(path):
+        result = subprocess.run(
+            ["ffmpeg", "-v", "error", "-i", str(path), "-vn", "-ac", "1",
+             "-ar", str(rate), "-f", "f32le", "pipe:1"],
+            capture_output=True, check=True, timeout=90)
+        samples = np.frombuffer(result.stdout, dtype="<f4")
+        if not len(samples) or not np.isfinite(samples).all():
+            raise ValueError("Decoded narration is missing or invalid.")
+        return float(np.abs(samples).max())
+
+    video = directory / "video.mp4"
+    candidate = directory / "audio-headroom.mp4"
+    peak = decoded_peak(video)
+    if peak < .98:
+        return
+    gain = 1.0
+    try:
+        for _ in range(3):
+            # AAC is not perfectly linear; measure each attempt and keep margin.
+            gain *= min(.8, .8 / peak)
+            subprocess.run(
+                ["ffmpeg", "-v", "error", "-y", "-i", "video.mp4", "-i", "voice.wav",
+                 "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy", "-c:a", "aac",
+                 "-b:a", "192k", "-af", f"volume={gain:.8f}", "-t", str(seconds),
+                 "-movflags", "+faststart", candidate.name],
+                cwd=directory, check=True, timeout=90)
+            peak = decoded_peak(candidate)
+            if peak < .98:
+                candidate.replace(video)
+                return
+        raise ValueError("Narration appears clipped after AAC headroom retry.")
+    finally:
+        candidate.unlink(missing_ok=True)
+
+
 def render_campaign(directory, product, images, lines):
     import numpy as np
     import soundfile as sf
@@ -380,7 +424,8 @@ def render_campaign(directory, product, images, lines):
     def encode():
         subprocess.run(["ffmpeg","-v","error","-y","-f","concat","-safe","0","-i","frames","-i","voice.wav",
                         "-vf","fps=25,scale=in_range=full:out_range=tv,format=yuv420p","-t",str(seconds),"-color_range","tv","-pix_fmt","yuv420p","-c:v","libx264","-threads","2","-preset","veryfast",
-                        "-c:a","aac","-movflags","+faststart","video.mp4"], cwd=directory, check=True, timeout=300)
+                        "-c:a","aac","-b:a","192k","-movflags","+faststart","video.mp4"], cwd=directory, check=True, timeout=300)
+        repair_muxed_narration(directory, rate, seconds)
     def inspect():
         check_video(directory/"video.mp4", seconds)
         # Check decoded audio after muxing, including the closing section.
