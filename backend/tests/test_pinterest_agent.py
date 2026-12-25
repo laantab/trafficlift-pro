@@ -177,3 +177,16 @@ def test_day_we_met_gets_its_own_love_story_themes(site, monkeypatch):
     assert themes[0][0].startswith("met-")
     assert pa.weight(names["x-etsy-met"], datetime.date(2027, 1, 10)) == 3
     assert [t for t in themes if t[3] == "valentine" and pa.in_season(t[3], datetime.date(2027, 1, 10))]
+
+
+def test_kids_coloring_book_gets_its_own_themes_not_the_adult_christmas_ones(site, monkeypatch):
+    monkeypatch.setattr(pa, "extra_photos", lambda key, urls: [])
+    items = dict(pa.products())
+    book = items["x-etsy-animals"]
+    themes = pa.themes_for(book["name"])
+    assert all(t[0].startswith("animals-") for t in themes)
+    assert pa.themes_for("A Season for Everyone")[0][0] == "season-coloring"
+    assert "/listing/4648170191/" in book["destination"]
+    for theme in themes:
+        text = pa.description(book, theme, "https://trafficlift-pro.onrender.com/go/pin-" + theme[0])
+        assert "#kidscoloring" in text and "Amazon" not in text

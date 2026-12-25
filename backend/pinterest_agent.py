@@ -118,6 +118,13 @@ THEMES = [
         ("partner-parents", "Parent-Teacher Communication Tips for the Digital Age", "working with your child's school, parent tips, digital parenting", "", "parenting"),
         ("partner-online", "How to Get Your Child's School to Help With Online Problems", "cyberbullying and school, parenting teens online, school help", "", "parenting"),
     ]),
+    (r"cute animals", [   # before "coloring", which is the adult Christmas book
+        ("animals-kids", "Animal Coloring Book for Kids Ages 3 and Up", "coloring book for kids, animal coloring pages, preschool coloring", "", "kids"),
+        ("animals-easy", "Big, Easy Coloring Pages for Preschoolers", "easy coloring pages, preschool activities, kindergarten coloring", "", "kids"),
+        ("animals-quiet", "Screen-Free Quiet Time Idea for Little Kids", "screen free activities for kids, quiet time activities, rainy day activities", "", "kids"),
+        ("animals-birthday", "Birthday Gift Idea for a Preschooler Who Loves Animals", "birthday gift for 3 year old, birthday gift for 4 year old, gift for animal lovers", "", "birthday"),
+        ("animals-valentine", "Valentine's Gift for Kids That Isn't Candy", "non candy valentines for kids, valentines gift for preschoolers, coloring gift", "valentine", "valentine"),
+    ]),
     (r"season for everyone|coloring", [
         ("season-coloring", "Christmas Coloring Book for Adults With Reflection Prompts", "christmas coloring pages, adult coloring book, gratitude journal", "christmas", "coloring"),
     ]),
@@ -130,6 +137,7 @@ WEIGHTS_AFTER_CHRISTMAS = ((r"day we met", 3), (r"comic", 2), (r"day i was born|
 
 # Things sold outside TrafficLift's saved products: the gift guide post, Etsy printables and two books,
 # and (Dec 18) The Day We Met newspaper on Etsy, pinned most from Dec 26 to Valentine's Day.
+# (Dec 24) My First Cute Animals Coloring Book, printed and shipped by Printful through Etsy.
 # Each has its own store page, a picture to put on the pin, and its own search words (Dec 16).
 ETSY = "https://i.etsystatic.com/67270499/r/il/%s/il_fullxfull.%s.jpg"
 EXTRAS = [
@@ -163,6 +171,11 @@ EXTRAS = [
                     "destination": "https://www.etsy.com/listing/4643514594/the-day-we-met-newspaper-personalized",
                     "feature": "A vintage newspaper front page about the day you met, with your own photo"},
      [ETSY % ("0979d4/9111625043", "9111625043_l8g8"), ETSY % ("eea8ed/9111625031", "9111625031_sy1g")]),
+    ("x-etsy-animals", {"name": "My First Cute Animals Coloring Book (Etsy)",
+                        "destination": "https://www.etsy.com/listing/4648170191/my-first-cute-animals-coloring-book-for",
+                        "feature": "A printed soft cover book with 24 big, easy animal coloring pages, shipped to you"},
+     [ETSY % ("8bcb03/9098225930", "9098225930_b55l"), ETSY % ("de6470/9098226082", "9098226082_jf0g"),
+      ETSY % ("440ad9/9098226120", "9098226120_d2xu")]),
 ]
 SEASONS = {"christmas": ((11, 1), (12, 22)), "valentine": ((12, 26), (2, 12)), "mother": ((3, 25), (5, 8))}
 BOARD_WORDS = {"christmas": ("christmas", "holiday"), "valentine": ("valentine",), "birthday": ("birthday", "keepsake"),
@@ -171,7 +184,7 @@ BOARD_WORDS = {"christmas": ("christmas", "holiday"), "valentine": ("valentine",
 TAGS = {"comic": "#personalizedgifts #giftsforkids", "news": "#birthdaygiftideas #uniquegifts",
         "reader": "#readingtips #parentingtips", "calm": "#parentingtips #gentleparenting",
         "digital": "#parentingteens #onlinesafety", "maya": "#kidsbooks #bedtimestories",
-        "slipper": "#giftsforhim #giftsfordad", "season": "#christmascoloring #adultcoloring", "wire": "#diyhome #homeimprovement", "guide": "#christmasgiftideas #giftguide",
+        "slipper": "#giftsforhim #giftsfordad", "animals": "#kidscoloring #preschoolactivities", "season": "#christmascoloring #adultcoloring", "wire": "#diyhome #homeimprovement", "guide": "#christmasgiftideas #giftguide",
         "kit": "#parentingtips #printables", "log": "#readinglog #printables", "etsyreader": "#readingtips #printables",
         "fasting": "#intermittentfasting #healthyhabits", "met": "#valentinesgift #anniversarygift", "partner": "#parentingtips #digitalparenting"}
 
