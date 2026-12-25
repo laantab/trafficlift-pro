@@ -61,7 +61,7 @@ def test_unknown_model_and_oversize_fail_before_reservation(enabled, monkeypatch
 
 
 def test_writer_timeout_is_reserved_once_and_never_retried(enabled, monkeypatch):
-    from backend import pdf_ideas
+    from backend import auto_guide
     import openai
     calls=[]
     class Client:
@@ -75,9 +75,9 @@ def test_writer_timeout_is_reserved_once_and_never_retried(enabled, monkeypatch)
     monkeypatch.setenv('OPENAI_MODEL', 'gpt-4o')
     monkeypatch.delenv('OPENAI_BASE_URL', raising=False)
     with pytest.raises(TimeoutError):
-        pdf_ideas.write_guide('How do I organize a small closet?')
+        auto_guide.ask(auto_guide.Reading, 'Read this.', 'How do I organize a small closet?')
     assert len(calls)==1
-    assert budget.snapshot()['reserved_ceiling_cents']==100
+    assert 0 < budget.snapshot()['reserved_ceiling_cents'] < 25
 
 
 def test_hosted_status_private_and_activation_same_origin(enabled, monkeypatch):

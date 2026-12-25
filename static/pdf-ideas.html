@@ -23,15 +23,14 @@ strong.title{display:block;font-size:19px;margin:2px 0 4px}.tag{display:inline-b
 <p id="message" role="status" class="no"></p>
 <div id="app" hidden>
 <details class="card"><summary>Organic Lift · 60-day spending limit</summary>
-<p>Up to $50 per 30-day period through February 13: $25 for PDF writing, $10 for research, and $15 held in reserve. Existing subscriptions, hosting and other app agents are excluded. The weekly guide writer below works inside this limit.</p>
+<p>Up to $50 per 30-day period through February 13: $25 for PDF writing, $10 for research, and $15 held in reserve. Existing subscriptions, hosting and other app agents are excluded. The editor’s readings of your weekly guide stay inside this limit.</p>
 <p>These controls cover PDF and researched-blog writing and basic research requests. They count maximum cost reservations, including failed attempts, rather than claiming to show your provider invoice. No paid ads or premium video generation are enabled.</p>
 <p id="pilotStatus" role="status">Loading spending controls…</p>
 <button type="button" id="pilotActivate">Activate approved spending limit</button><button type="button" id="pilotPause">Pause paid pilot work</button>
 </details>
-<div class="card"><strong>Weekly guide writer</strong>
-<p class="muted">Claude writes one guide each Monday and hands it in here. The automatic editor checks it. Nothing is sold until you say yes.</p>
+<div class="card"><strong>Your weekly guide</strong>
+<p class="muted">Claude writes one guide each Monday and hands it in here. The Editor-in-Chief checks it. Nothing is sold until you say yes. To choose what comes next, press “Write this next” on any idea below.</p>
 <p id="weekly" role="status">Loading…</p>
-<details><summary class="muted">TrafficLift’s own built-in writer (backup)</summary><p class="muted">Its drafts have been too short to sell, so it is off. The editor still checks anything it writes.</p><button type="button" class="plain" id="weeklyNow">Write one now</button><button type="button" class="plain" id="weeklySwitch">Turn on</button></details>
 </div>
 <div class="card">
 <label for="topic"><strong>1. Pick a topic</strong></label><br>
@@ -65,7 +64,7 @@ function button(label,cls,work,busy){
  return b;
 }
 const act=(idea,what,done)=>async()=>{render(await api('/api/v1/pdf-ideas/'+idea.id+'/'+what,null));if(done)say(done,false)};
-function card(idea,writer){
+function card(idea){
  const box=document.createElement('section');box.className='card';
  box.append(text('span',idea.score,'score '+(idea.score>=75?'high':idea.score>=60?'mid':'')));
  const stage=idea.editor?idea.editor.state:'';
@@ -81,7 +80,7 @@ function card(idea,writer){
  box.append(where);
  if(idea.proof&&idea.proof.length)box.append(text('p','Why this score: '+idea.proof.join(' · '),'muted'));
  if(idea.status==='new')box.append(button('Save this idea','',act(idea,'save'),'Saving…'));
- if(idea.status==='saved')box.append(button('Make the guide','',act(idea,'guide',writer?'The guide is ready.':'Marked. Tell Claude “write my saved guides” and it will appear here.'),writer?'Writing… this takes about a minute':'Marking…'));
+ if(idea.status==='saved')box.append(button('Write this next','',act(idea,'guide','Marked. Claude writes it as the next weekly guide.'),'Marking…'));
  if(idea.editor){
   const read=text('a',stage==='approved'?'Read the PDF':'Read the draft PDF');read.href='/api/v1/pdf-ideas/'+idea.id+'/guide.pdf?view=1';read.target='_blank';read.rel='noopener';box.append(read,' · ');
   const a=text('a',stage==='approved'?'Download the PDF':'Download the draft PDF');a.href='/api/v1/pdf-ideas/'+idea.id+'/guide.pdf';box.append(a);
@@ -140,8 +139,8 @@ function render(d){
  if(d.checks){const off=Object.keys(missed).filter(key=>!d.checks[key]).map(key=>missed[key]);
   el('checks').textContent=off.length?'Not available this time, so not counted in the scores: '+off.join(', ')+'.':''}
  if(!el('topic').options.length){[...d.topics,'Other'].forEach(name=>el('topic').append(new Option(name)))}
- el('ideasBox').hidden=!d.ideas.length;el('ideas').replaceChildren(...d.ideas.map(idea=>card(idea,d.writer)));
- el('saved').replaceChildren(...(d.saved.length?d.saved.map(idea=>card(idea,d.writer)):[text('p','Nothing saved yet. Find ideas above and save the ones you like.','muted')]));
+ el('ideasBox').hidden=!d.ideas.length;el('ideas').replaceChildren(...d.ideas.map(idea=>card(idea)));
+ el('saved').replaceChildren(...(d.saved.length?d.saved.map(idea=>card(idea)):[text('p','Nothing saved yet. Find ideas above and save the ones you like.','muted')]));
 }
 el('topic').onchange=()=>{el('other').hidden=el('topic').value!=='Other'};
 el('go').onclick=async()=>{
@@ -153,11 +152,7 @@ el('go').onclick=async()=>{
 };
 function showPilot(d){el('pilotStatus').textContent=(d.enabled?'Active':d.configured?'Paused or ended':'Not activated')+' · Maximum reserved this period: $'+(d.period_reserved_cents/100).toFixed(2)+' · Total reserved: $'+(d.reserved_ceiling_cents/100).toFixed(2)+'. Actual provider charges are not imported.';el('pilotActivate').disabled=d.enabled;el('pilotPause').disabled=!d.enabled}
 for(const [id,path] of [['pilotActivate','activate'],['pilotPause','pause']])el(id).onclick=async()=>{el(id).disabled=true;try{showPilot(await api('/api/v1/pilot-budget/'+path,{}))}catch(e){say(e.message);el(id).disabled=false}};
-let weekly={};
-function showWeekly(d){weekly=d;const last=d.guides[0];el('weekly').textContent=last?last.note:'The first guide arrives next Monday.';
- el('weeklySwitch').textContent=d.on?'Turn off':'Turn on';el('weeklyNow').disabled=d.busy||(last&&last.state==='working');
- if(last&&last.state==='working')setTimeout(async()=>{showWeekly(await api('/api/v1/auto-guide'));if(weekly.guides[0].state!=='working')render(await api('/api/v1/pdf-ideas'))},15000)}
-el('weeklySwitch').onclick=async()=>{try{showWeekly(await api('/api/v1/auto-guide',{on:!weekly.on}))}catch(e){say(e.message)}};
-el('weeklyNow').onclick=async()=>{el('weeklyNow').disabled=true;try{showWeekly(await api('/api/v1/auto-guide/now',{}))}catch(e){say(e.message);el('weeklyNow').disabled=false}};
+function showWeekly(d){const last=d.guides[0];el('weekly').textContent=(d.late?'No new guide has arrived for more than a week. Ask Claude to check the weekly guide job. ':'')+(last?last.note:'The first guide arrives next Monday.');
+ if(last&&(last.state==='working'||last.state==='retry'))setTimeout(async()=>{showWeekly(await api('/api/v1/auto-guide'));render(await api('/api/v1/pdf-ideas'))},20000)}
 (async()=>{await fetch('/api/v1/owner-device/enter',{method:'POST',credentials:'same-origin',cache:'no-store'}).catch(()=>{});render(await api('/api/v1/pdf-ideas'));showWeekly(await api('/api/v1/auto-guide'));showPilot(await api('/api/v1/pilot-budget'))})().catch(e=>say(e.message));
 </script>

@@ -45,7 +45,7 @@ from xml.sax.saxutils import escape
 import requests
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse, Response
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field
 
 from backend import growth_api, live_research
 from backend import photo_video_api as studio
@@ -260,7 +260,7 @@ def overview(db):
         idea["market"] = market_kit(json.loads(guide), idea["problem"], idea["store"],
                                     blog_post(db, idea["store"], links.get("blog")), links) if sold else None
         rows.append(idea)
-    return {"topics": TOPICS, "writer": bool(writer_key()),
+    return {"topics": TOPICS, "writer": False,
             "ideas": [idea for idea in rows if idea["status"] == "new"],
             "saved": [idea for idea in rows if idea["status"] != "new"]}
 
@@ -329,26 +329,6 @@ class Topic(BaseModel):
 def writer_key():
     key = os.getenv("OPENAI_API_KEY", "").strip()
     return "" if key == "sk-REPLACE-ME" else key
-
-
-def write_guide(problem):
-    """Have the AI writer draft the guide. Raises ValueError when the draft is not usable."""
-    from openai import OpenAI
-    from backend import pilot_budget
-    pilot_budget.writing(os.getenv('OPENAI_MODEL', 'gpt-4o'), problem, 4000)
-    reply = OpenAI(api_key=writer_key(), timeout=90, max_retries=0).chat.completions.create(
-        model=os.getenv("OPENAI_MODEL", "gpt-4o"), temperature=0.6, max_tokens=4000,
-        response_format={"type": "json_object"},
-        messages=[{"role": "system", "content": (
-            "You write short, practical PDF guides for ordinary readers in plain words. Never invent statistics, "
-            "studies, quotes, names or sources; give sensible steps and say when to ask a professional. Return JSON: "
-            '{"title": short punchy title under 60 characters, "subtitle": one line, "sections": [6 to 9 of '
-            '{"heading": text, "body": [2 to 4 paragraphs], "steps": [0 to 7 short action steps]}]}.')},
-            {"role": "user", "content": "Write the guide that solves this problem people are asking about: " + problem}])
-    try:
-        return Guide.model_validate_json(reply.choices[0].message.content or "")
-    except ValidationError as error:
-        raise ValueError("unusable draft") from error
 
 
 def short(text, limit):
@@ -821,20 +801,10 @@ def drop(idea_id: int, request: Request):
 
 @router.post("/api/v1/pdf-ideas/{idea_id}/guide")
 def make_guide(idea_id: int, request: Request, payload: Optional[Guide] = None):
-    """Save a finished guide, or have the AI writer draft one; with no writer the idea waits as 'wanted'."""
+    """Save a finished guide, or ask for one: the idea waits as 'wanted' and Claude writes it as the next weekly guide."""
     studio.video_guard(request)
     with closing(database()) as db, db:
         row = find(db, idea_id)
-        if payload is None and writer_key():
-            try:
-                payload = write_guide(row["problem"])
-            except HTTPException:
-                raise
-            except Exception as error:
-                import logging
-                logging.getLogger(__name__).warning("PDF writer failed: %s %s", type(error).__name__,
-                                                    getattr(error, "status_code", ""))
-                raise HTTPException(502, "The writer did not finish the guide. Nothing was saved. Try again in a minute.")
         if payload is None:
             if row["status"] != "ready":
                 db.execute("UPDATE pdf_ideas SET status='wanted' WHERE id=?", (idea_id,))
@@ -1019,7 +989,7 @@ def approved_guide(idea_id, request):
 
 
 @router.get("/api/v1/pdf-ideas/{idea_id}/pack.pdf")
-def pack(idea_id: int, request: Request):
+def pack(idea_id: int, request: Request, view: bool = False):
     """Only the printable pages of an approved guide, to sell as a pack of its own."""
     guide = printable_pack(approved_guide(idea_id, request))
     name = (re.sub(r"[^A-Za-z0-9]+", "-", guide["title"]).strip("-") or "guide") + "-Printable-Pack"

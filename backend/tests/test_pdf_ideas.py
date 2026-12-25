@@ -81,14 +81,11 @@ def test_saved_ideas_survive_a_new_search_and_a_guide_becomes_a_pdf(owner):
     assert owner.post("/api/v1/pdf-ideas/%d/save" % first).status_code == 404
 
 
-def test_the_ai_writer_is_used_when_a_key_is_set_and_a_failed_draft_saves_nothing(owner, monkeypatch):
+def test_asking_for_a_guide_marks_it_for_the_weekly_writer_and_never_calls_a_built_in_one(owner, monkeypatch):
     idea = owner.post("/api/v1/pdf-ideas/find", json={"topic": "Parenting"}).json()["ideas"][0]["id"]
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
-    monkeypatch.setattr(pdf_ideas, "write_guide", lambda problem: (_ for _ in ()).throw(ValueError("unusable draft")))
-    assert owner.post("/api/v1/pdf-ideas/%d/guide" % idea).status_code == 502
-    assert owner.get("/api/v1/pdf-ideas").json()["ideas"][0]["status"] == "new"
-    monkeypatch.setattr(pdf_ideas, "write_guide", lambda problem: pdf_ideas.Guide(**GUIDE))
-    assert owner.post("/api/v1/pdf-ideas/%d/guide" % idea).json()["saved"][0]["status"] == "ready"
+    assert owner.post("/api/v1/pdf-ideas/%d/guide" % idea).json()["saved"][0]["status"] == "wanted"
+    assert not hasattr(pdf_ideas, "write_guide")
 
 
 def test_strangers_cannot_use_it_on_the_public_site(owner, monkeypatch):
