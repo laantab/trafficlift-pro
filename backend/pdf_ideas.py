@@ -778,6 +778,17 @@ def read(request: Request):
         return overview(db)
 
 
+def keep_new(db, topic, ideas):
+    """Replace the unsaved ideas with a fresh search's, leaving out any already on the owner's list."""
+    kept = {row["problem"].lower() for row in db.execute("SELECT problem FROM pdf_ideas WHERE status!='new'")}
+    db.execute("DELETE FROM pdf_ideas WHERE status='new'")
+    for idea in ideas:
+        if idea["problem"].lower() not in kept:
+            db.execute("INSERT INTO pdf_ideas (topic, problem, score, sources, proof, status, made) VALUES (?,?,?,?,?,'new',?)",
+                       (topic, idea["problem"], idea["score"], json.dumps(idea["sources"]), json.dumps(idea["proof"]),
+                        datetime.date.today().isoformat()))
+
+
 @router.post("/api/v1/pdf-ideas/find")
 def find_new(payload: Topic, request: Request):
     studio.video_guard(request)
@@ -786,13 +797,7 @@ def find_new(payload: Topic, request: Request):
     if not ideas:
         raise HTTPException(502, "The web search found no clear questions for that topic. Try another topic or try again in a minute.")
     with closing(database()) as db, db:
-        kept = {row["problem"].lower() for row in db.execute("SELECT problem FROM pdf_ideas WHERE status!='new'")}
-        db.execute("DELETE FROM pdf_ideas WHERE status='new'")
-        for idea in ideas:
-            if idea["problem"].lower() not in kept:
-                db.execute("INSERT INTO pdf_ideas (topic, problem, score, sources, proof, status, made) VALUES (?,?,?,?,?,'new',?)",
-                           (topic, idea["problem"], idea["score"], json.dumps(idea["sources"]), json.dumps(idea["proof"]),
-                            datetime.date.today().isoformat()))
+        keep_new(db, topic, ideas)
         return dict(overview(db), checks=checks)
 
 
@@ -870,6 +875,10 @@ def review_guide(idea_id: int, payload: Review, request: Request):
 def approve(idea_id: int, request: Request):
     """The owner's approval for sale. Refused until the checks pass and the editor's review is a pass."""
     studio.video_guard(request)
+    return approve_guide(idea_id)
+
+
+def approve_guide(idea_id):
     with closing(database()) as db, db:
         row = find(db, idea_id)
         if not row["guide"]:
@@ -880,6 +889,9 @@ def approve(idea_id: int, request: Request):
         if state == "waiting":
             raise HTTPException(409, "The Editor-in-Chief has not reviewed this guide yet. Nothing was approved.")
         db.execute("UPDATE pdf_ideas SET approved=? WHERE id=?", (datetime.date.today().isoformat(), idea_id))
+        from backend import scoreboard                  # approved here: the same question on the Scoreboard is settled
+        scoreboard.tables(db).execute("UPDATE proposals SET answer='yes', answered=? WHERE key=? AND answer IS NULL",
+                                      (datetime.date.today().isoformat(), "guide-%d" % idea_id))
         return overview(db)
 
 
@@ -915,6 +927,10 @@ def add_to_videos(idea_id: int, request: Request, payload: Optional[Openings] = 
 
     This makes no video and posts nothing; the owner makes and posts videos in Owner Studio as for any product."""
     studio.video_guard(request)
+    return to_videos(idea_id, payload)
+
+
+def to_videos(idea_id, payload=None):
     from backend import campaign_api
     with closing(database()) as db, db:
         row = find(db, idea_id)
@@ -929,6 +945,8 @@ def add_to_videos(idea_id: int, request: Request, payload: Optional[Openings] = 
             if any(PROMISES.search(hook) or UNSOURCED.search(hook) for hook in said["hooks"]):
                 raise HTTPException(422, "An opening line makes a promise or quotes a number the guide cannot back. Nothing was changed.")
             if kept:                                # already there: never add the same guide twice, only renew its words
+                if json.loads(kept["data"]).get("pins"):
+                    said["pins"] = json.loads(kept["data"])["pins"]
                 products.execute("UPDATE products SET data=? WHERE id=?", (json.dumps(said), row["video"]))
                 return overview(db)
             key = uuid.uuid4().hex

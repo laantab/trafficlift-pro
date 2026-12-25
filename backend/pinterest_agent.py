@@ -224,7 +224,21 @@ def in_season(season, day):
     return start <= here <= end if start <= end else (here >= start or here <= end)
 
 
+def guide_themes(name):
+    """Search themes saved with a weekly PDF guide (backend/auto_guide.py), or []."""
+    from backend import campaign_api
+    with closing(campaign_api.database()) as db:
+        for row in db.execute("SELECT data FROM products"):
+            data = json.loads(row["data"])
+            if data.get("name") == name and data.get("pins"):
+                return [tuple(theme) for theme in data["pins"]]
+    return []
+
+
 def themes_for(name):
+    own = guide_themes(name)
+    if own:
+        return own
     for pattern, themes in THEMES:
         if re.search(pattern, name, re.I):
             return themes
@@ -233,7 +247,7 @@ def themes_for(name):
 
 def weight(name, day=None):
     table = WEIGHTS if day is None or in_season("christmas", day) else WEIGHTS_AFTER_CHRISTMAS
-    return next((w for pattern, w in table if re.search(pattern, name, re.I)), 1)
+    return next((w for pattern, w in table if re.search(pattern, name, re.I)), 2 if guide_themes(name) else 1)
 
 
 def products():
@@ -302,7 +316,8 @@ def description(data, theme, link):
              "Great for: %s." % words]
     if data.get("affiliate") or not product_results.countable(link, bool(data.get("affiliate"))):
         lines.append("As an Amazon Associate I earn from qualifying purchases. #ad")
-    lines.append(TAGS.get(theme[0].split("-")[0], "#giftideas"))
+    tag = theme[0].split("-")[0]
+    lines.append(TAGS.get(tag, "#parentingtips #printables" if re.fullmatch(r"pdf\d+", tag) else "#giftideas"))
     return " ".join(lines)[:500]
 
 

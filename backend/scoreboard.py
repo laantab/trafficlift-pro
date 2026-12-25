@@ -344,6 +344,9 @@ def answer(question: int, payload: Answer, request: Request):
     if row["key"].startswith("agent-"):
         from backend import ad_agent
         ad_agent.on_answer(row["key"], payload.answer)
+    if row["key"].startswith("guide-"):
+        from backend import auto_guide
+        auto_guide.on_answer(row["key"], payload.answer)
     if row["key"].startswith("pinagent-"):
         from backend import pinterest_agent
         pinterest_agent.on_answer(row["key"], payload.answer)

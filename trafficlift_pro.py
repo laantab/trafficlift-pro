@@ -873,6 +873,8 @@ app.include_router(comment_replies_router)
 # PDF Ideas: problems people are asking about, a saved shortlist, and a PDF guide made from one.
 from backend.pdf_ideas import router as pdf_ideas_router
 app.include_router(pdf_ideas_router)
+from backend.auto_guide import router as auto_guide_router
+app.include_router(auto_guide_router)
 
 from backend.product_results import router as product_results_router
 app.include_router(product_results_router)

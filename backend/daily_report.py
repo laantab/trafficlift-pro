@@ -146,6 +146,11 @@ def blog_lines():
     return blog_writer.report_lines()
 
 
+def guide_lines():
+    from backend import auto_guide
+    return auto_guide.report_lines()
+
+
 def comment_lines():
     from backend import comment_replies
     return comment_replies.report_lines()
@@ -180,7 +185,7 @@ def build(refresh=True, now=None):
                 ("FACEBOOK REELS BY STATUS", facebook_lines), ("INSTAGRAM REELS BY STATUS", instagram_lines),
                 ("WEBSITE keepitrealnow.com", website_lines),
                 ("NEWSPAPER FREE-TRIAL LINKS", trial_lines), ("SCOREBOARD", scoreboard_lines),
-                ("BLOG keepitrealnow.com", blog_lines), ("COMMENTS (auto-answer)", comment_lines)]
+                ("BLOG keepitrealnow.com", blog_lines), ("WEEKLY PDF GUIDE", guide_lines), ("COMMENTS (auto-answer)", comment_lines)]
     text = ["TrafficLift daily report", "Made " + now.strftime("%Y-%m-%d %H:%M UTC"), ""]
     for title, lines in sections:
         try:

@@ -82,7 +82,11 @@ def reserve(category, cents, operation, now=None):
         return identifier
 
 
-def writing(model, problem, output_tokens, operation='pdf-guide'):
+def writing(model, problem, output_tokens, operation='pdf-guide', cents=100):
+    # A caller may set aside less than $1, never less than 25 cents: 16 KB in and 4,000 tokens out
+    # cost under 15 cents at every published GPT-4o price.
+    if cents < 25:
+        raise ValueError('Reservation is below the cost ceiling')
     # $1 ceilings exceed the verified GPT-4o text price for these bounded inputs.
     # No tools, images, custom base URL or automatic retries are allowed.
     if not configured():
@@ -92,7 +96,7 @@ def writing(model, problem, output_tokens, operation='pdf-guide'):
     import os
     if os.getenv('OPENAI_BASE_URL'):
         raise HTTPException(402, 'Custom AI endpoints are not covered by the pilot allowance.')
-    return reserve('writing', 100, operation)
+    return reserve('writing', cents, operation)
 
 
 def research(operation='basic-search'):
