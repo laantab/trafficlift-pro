@@ -34,10 +34,10 @@ router = APIRouter()
 ZONE = ZoneInfo("America/Los_Angeles")
 RUN_DAY, RUN_HOUR, LAST_HOUR = 0, 7, 21       # Monday, from 7 AM; a day that is missed until 9 PM is skipped
 TOPICS = ("Parenting", "School and learning")
-CALL_CENTS = 25                               # set aside for each call; the true ceiling is under 15 cents
-MOST_CALLS = 8                                # three to write, two to read, one repair, two to read again
+MOST_CENTS = 300                              # one guide's calls, with a full repair, set aside less than this
 READ_BYTES = 13000                            # one reading must fit the pilot's 16 KB limit
-MIN_SCORE, MIN_WORDS = 40, 1800
+MIN_SCORE, MIN_WORDS, CHAPTER_WORDS = 40, 3000, 240
+TRIES_A_DAY = 3
 AUTHOR, WEBSITE = "Lonnie Brown", "https://www.keepitrealnow.com"
 # A problem to solve, not small talk ("How do you see yourself parenting?").
 GOOD = re.compile(r"^how (to|(do|can|should|would) (i|we)|(do|can|should|would) you (help|stop|get|teach|handle|deal|build|make|keep|talk))\b", re.I)
@@ -120,10 +120,15 @@ class Chapters(BaseModel):
     sections: list[pdf_ideas.Section] = Field(min_length=1, max_length=8)
 
 
-class Opening(Chapters):
+class Topic(BaseModel):
+    heading: str = Field(min_length=3, max_length=90)
+    covers: str = Field(min_length=10, max_length=600)
+
+
+class Plan(BaseModel):
     title: str = Field(min_length=8, max_length=70)
     subtitle: str = Field(min_length=8, max_length=140)
-    outline: list[str] = Field(min_length=8, max_length=12)
+    chapters: list[Topic] = Field(min_length=9, max_length=11)
 
 
 class Printables(BaseModel):
@@ -143,7 +148,7 @@ def ask(kind, system, words, temperature=0.6):
     from openai import OpenAI
     from backend import pilot_budget
     model = os.getenv("OPENAI_MODEL", "gpt-4o")
-    pilot_budget.writing(model, words, 4000, "auto-guide", CALL_CENTS)
+    pilot_budget.writing(model, words, 4000, "auto-guide", pilot_budget.ceiling(system, words, 4000))
     reply = OpenAI(api_key=pdf_ideas.writer_key(), timeout=120, max_retries=0).chat.completions.create(
         model=model, temperature=temperature, max_tokens=4000, response_format={"type": "json_object"},
         messages=[{"role": "system", "content": system}, {"role": "user", "content": words}])
@@ -153,26 +158,49 @@ def ask(kind, system, words, temperature=0.6):
         raise ValueError("unusable draft") from error
 
 
-SECTION = '{"heading": text, "body": [3 to 4 paragraphs of 50 to 80 words], "steps": [3 to 6 short action steps]}'
+SECTION = '{"heading": text, "body": [6 paragraphs of 50 to 80 words each], "steps": [4 to 6 short action steps]}'
+DEPTH = (
+    "Each chapter needs at least 350 words in its body. Build it in this order: a real moment a parent will recognize, told in the second "
+    "person; why the child acts that way, in plain words; exactly what to do, in order; the exact words to say, given after a colon, with a "
+    "version for a preschooler and one for an older child; the mistake most parents make here; and what to do when it does not work the first "
+    "week. Be concrete: name the toy, the shoes, the bus, the clock. Never write sentences that could fit any parenting article, such as "
+    "consistency is key or create a supportive environment. ")
+
+
+def write_chapters(problem, plan, numbers, extra=""):
+    """The asked-for chapters, in full, two at a time so each one gets room."""
+    everything = "\n".join("%d. %s: %s" % (n, c.heading, c.covers) for n, c in enumerate(plan.chapters, 1))
+    done = []
+    for start in range(0, len(numbers), 2):
+        pair = numbers[start:start + 2]
+        made = ask(Chapters, RULES + DEPTH + 'JSON: {"sections": [each ' + SECTION + "]}.",
+                   "Question the guide answers: %s\nTitle: %s: %s\nAll chapters, so you do not repeat another one:\n%s\n%s\n"
+                   "Write only chapter%s %s now, in full." % (problem, plan.title, plan.subtitle, everything, extra,
+                                                             "s" if len(pair) > 1 else "", " and ".join(map(str, pair))))
+        if len(made.sections) != len(pair):
+            raise ValueError("a chapter is missing")
+        done += made.sections
+    return done
 
 
 def write(problem):
-    opening = ask(Opening, RULES + (
-        'Plan a guide of exactly 10 chapters and write chapters 1 to 5 in full. JSON: {"title": punchy title under 60 characters, '
-        '"subtitle": one line under 120 characters that uses the main words of the question, "outline": [the 10 chapter headings], '
-        '"sections": [chapters 1 to 5, each ' + SECTION + "]}."),
-        "Write the guide that solves this problem people are asking about: " + problem)
-    rest = ask(Chapters, RULES + 'Finish a guide. Write chapters 6 to 10 in full. JSON: {"sections": [each ' + SECTION + "]}.",
-               "Question: %s\nTitle: %s: %s\nThe 10 chapters:\n%s\nChapters 1 to 5 are written. Write chapters 6 to 10 and do not repeat them."
-               % (problem, opening.title, opening.subtitle, "\n".join("%d. %s" % pair for pair in enumerate(opening.outline, 1))))
+    plan = ask(Plan, RULES + (
+        'Plan a guide of exactly 10 chapters that a parent would gladly pay for. Chapter 1 gives one thing to try today. The middle chapters '
+        'each solve one specific hard moment of the day. The last ones cover a 7-day plan, slipping back, and keeping it going. No two '
+        'chapters may overlap, and none may be general theory. JSON: {"title": punchy title under 60 characters, "subtitle": one line under '
+        '120 characters that uses the main words of the question, "chapters": [10 of {"heading": specific heading under 80 characters, '
+        '"covers": 2 sentences on exactly what is in it}]}.'),
+        "Plan the guide that solves this problem people are asking about: " + problem)
+    sections = write_chapters(problem, plan, list(range(1, len(plan.chapters) + 1)))
     extra = ask(Printables, RULES + (
-        'Make 4 printable pages for the back of a guide. JSON: {"kicker": 2 to 5 words for a line above the title, '
+        'Make 4 printable pages for the back of a guide, using its own steps. JSON: {"kicker": 2 to 5 words for a line above the title, '
         '"keywords": [6 to 10 phrases people type into Google for this problem, only what the guide really covers], '
         '"sections": [4 pages: a daily checklist, a one-week tracker, a plan to fill in, and a one-page quick reminder. Each is '
         '{"heading": "Printable: ...", "body": [one short paragraph saying how to use it], and exactly one of '
-        '"checklist": [8 to 12 lines], "lines": [5 to 7 questions with room to write], '
+        '"checklist": [8 to 12 specific lines], "lines": [5 to 7 questions with room to write], '
         '"table": {"columns": [3 to 5 short names], "rows": 7 to 14}}]}.'),
-        "Question: %s\nTitle: %s: %s\nChapters:\n%s" % (problem, opening.title, opening.subtitle, "\n".join(opening.outline)))
+        "Question: %s\nTitle: %s: %s\nChapters and their steps:\n%s" % (problem, plan.title, plan.subtitle, "\n".join(
+            "%s: %s" % (s.heading, " ".join(s.steps)) for s in sections)[:9000]))
     pages = []
     for page in extra.sections:
         try:
@@ -183,13 +211,13 @@ def write(problem):
             pages.append(section)
     if len(pages) < 2:
         raise ValueError("no usable printable pages")
-    front = pdf_ideas.words(" ".join((opening.title, opening.subtitle, extra.kicker)))
+    front = pdf_ideas.words(" ".join((plan.title, plan.subtitle, extra.kicker)))
     phrases = [phrase.strip() for phrase in extra.keywords if 3 <= len(phrase.strip()) <= 60]
     on_cover = [phrase for phrase in phrases if pdf_ideas.words(phrase) and pdf_ideas.words(phrase) <= front]
     phrases = on_cover[:1] + [phrase for phrase in phrases if phrase not in on_cover[:1]] if on_cover else []
     try:
-        return pdf_ideas.Guide(title=opening.title, subtitle=opening.subtitle, kicker=extra.kicker, keywords=phrases,
-                               sections=opening.sections + rest.sections + pages, author=AUTHOR, website=WEBSITE)
+        return pdf_ideas.Guide(title=plan.title, subtitle=plan.subtitle, kicker=extra.kicker, keywords=phrases,
+                               sections=sections + pages, author=AUTHOR, website=WEBSITE)
     except ValidationError as error:
         raise ValueError("unusable draft") from error
 
@@ -226,8 +254,9 @@ def read_part(guide, problem, numbers):
         "You are a strict editor in chief. You did not write this guide. Parents will pay for it under an educator's name. "
         "Look for reasons to refuse it. Ask for changes if any chapter: is unsafe or unkind advice for a child; gives medical, legal or "
         "money advice; states a fact, number, study or quote with no source; promises results; is vague filler; repeats another chapter; "
-        "contradicts another chapter; or does not help with the question. Also ask for changes if the title promises something the "
-        'chapters do not give. Return JSON: {"verdict": "pass" or "changes", "notes": [short plain notes, each naming its chapter number '
+        "contradicts another chapter; could have come from any free article; or does not help with the question. Also ask for changes if the title promises something the "
+        'chapters do not give. Saying when to talk to a teacher or pediatrician is right and is not medical advice. Chapters headed '
+        'Printable are fill-in pages, so judge only whether they are useful. Return JSON: {"verdict": "pass" or "changes", "notes": [short plain notes, each naming its chapter number '
         'when it is about one], "chapters": [numbers of the chapters that must be rewritten]}.'),
         "The question it must answer: %s\nAll chapters: %s\nYou are reading chapters %d to %d now.\n\n%s" % (
             problem, "; ".join("%d. %s" % pair for pair in enumerate((s.heading for s in guide.sections), 1)),
@@ -244,22 +273,22 @@ def weak_chapters(guide):
     for number, section in enumerate(guide.sections, 1):
         text = " ".join(pdf_ideas.section_text(section.model_dump()))
         if (any(rule.search(text) for rule in (pdf_ideas.PROMISES, pdf_ideas.UNSOURCED, pdf_ideas.QUOTED, pdf_ideas.LEFTOVER))
-                or (not section.printable and len(" ".join(section.body + section.steps).split()) < 40)):
+                or (not section.printable and len(" ".join(section.body).split()) < CHAPTER_WORDS)):
             weak.append(number)
     return weak
 
 
 def repair(guide, problem, numbers, notes):
-    numbers = [n for n in sorted(set(numbers)) if 1 <= n <= len(guide.sections) and not guide.sections[n - 1].printable][:5]
+    """Rewrite the refused chapters, two at a time, with the editor's notes."""
+    numbers = [n for n in sorted(set(numbers)) if 1 <= n <= len(guide.sections) and not guide.sections[n - 1].printable]
     if not numbers:
         raise ValueError("nothing to repair by itself")
-    fixed = ask(Chapters, RULES + "Rewrite only the chapters you are given, fixing every note. Keep their order and number. "
-                'JSON: {"sections": [each ' + SECTION + "]}.",
-                "Question: %s\nNotes from the editor:\n- %s\n\n%s" % (problem, "\n- ".join(notes), plain(guide, numbers)))
-    if len(fixed.sections) != len(numbers):
-        raise ValueError("the repair came back incomplete")
+    chapters = [s for s in guide.sections if not s.printable]
+    plan = Plan.model_construct(title=guide.title, subtitle=guide.subtitle, chapters=[
+        Topic.model_construct(heading=s.heading, covers=" ".join(s.steps)[:300]) for s in chapters])
     sections = list(guide.sections)
-    for number, section in zip(numbers, fixed.sections):
+    fixed = write_chapters(problem, plan, numbers, "The editor refused the first version. Fix these notes:\n- " + "\n- ".join(notes)[:3000])
+    for number, section in zip(numbers, fixed):
         sections[number - 1] = section
     return guide.model_copy(update={"sections": sections})
 
@@ -271,7 +300,7 @@ def allowance_problem():
     if not data["enabled"]:
         return "the spending controls are off or the 60 days have ended"
     used = sum(r["cents"] for r in data["reservations"] if r["period"] == data["current_period"] and r["category"] == "writing")
-    return "this month's writing allowance is used up" if used + CALL_CENTS * MOST_CALLS > budget.LIMITS["writing"] else None
+    return "this month's writing allowance is used up" if used + MOST_CENTS > budget.LIMITS["writing"] else None
 
 
 def keep(idea, guide, verdict):
@@ -282,8 +311,8 @@ def keep(idea, guide, verdict):
                    (guide.model_dump_json(), json.dumps(review), idea["id"]))
 
 
-def run(week, now=None):
-    """One week's guide. Returns the state it ended in: ready, held or waiting."""
+def run(week, now=None, again=None):
+    """One week's guide, or a held one written again. Returns the state it ended in: ready, held or waiting."""
     now = now or now_here()
     if not pdf_ideas.writer_key() or not pdf_ideas.search_key():
         record(week, "waiting", "The writing or research key is missing.")
@@ -293,7 +322,11 @@ def run(week, now=None):
         record(week, "waiting", "No guide this week: %s." % problem)
         return "waiting"
     record(week, "working", "Choosing a question…")
-    idea = pick(now.isocalendar()[1])
+    if again:
+        with closing(database()) as db:
+            idea = dict(pdf_ideas.find(db, again))
+    else:
+        idea = pick(now.isocalendar()[1])
     if not idea:
         record(week, "waiting", "No good new question was found this week.")
         return "waiting"
@@ -417,12 +450,12 @@ def launch_ready():
             db.execute("UPDATE auto_guides SET state=?, note=? WHERE week=?", (state, note, row["week"]))
 
 
-def safely(week, now=None):
+def safely(week, now=None, again=None):
     """Run one week, one at a time, and always leave a plain note."""
     if not lock.acquire(blocking=False):
         return None
     try:
-        return run(week, now)
+        return run(week, now, again)
     except HTTPException as stop:
         record(week, "held", "Stopped: %s" % stop.detail)
         return "held"
@@ -452,7 +485,7 @@ def tick(now=None):
 def summary():
     with closing(database()) as db:
         return {"on": is_on(db), "runs_at": "Monday 7 AM Pacific", "busy": lock.locked(),
-                "guides": [dict(r) for r in db.execute("SELECT week, idea, state, note, at FROM auto_guides ORDER BY at DESC LIMIT 8")]}
+                "guides": [dict(r) for r in db.execute("SELECT week, idea, state, note, at FROM auto_guides ORDER BY rowid DESC LIMIT 8")]}
 
 
 def report_lines():
@@ -481,15 +514,23 @@ def switch(payload: Switch, request: Request):
     return summary()
 
 
+class Again(BaseModel):
+    idea: int = Field(default=0, ge=0)          # a held guide to write again; 0 picks a new question
+
+
 @router.post("/api/v1/auto-guide/now")
-def write_now(request: Request):
-    """Write one extra guide now, in the background. At most one a day."""
+def write_now(payload: Again, request: Request):
+    """Write one extra guide now, or a held one again, in the background. A few a day at most."""
     pdf_ideas.studio.video_guard(request)
-    key = "now-" + now_here().date().isoformat()
+    day = "now-" + now_here().date().isoformat()
     with closing(database()) as db, db:
-        if lock.locked() or db.execute("SELECT 1 FROM auto_guides WHERE week=?", (key,)).fetchone():
-            raise HTTPException(409, "A guide was already started today.")
+        used = db.execute("SELECT COUNT(*) FROM auto_guides WHERE week LIKE ?", (day + "%",)).fetchone()[0]
+        if lock.locked() or used >= TRIES_A_DAY:
+            raise HTTPException(409, "A guide is being written now, or today's %d extra guides are used." % TRIES_A_DAY)
+        if payload.idea and not db.execute("SELECT 1 FROM auto_guides WHERE idea=? AND state='held'", (payload.idea,)).fetchone():
+            raise HTTPException(409, "Only a guide the editor held back can be written again.")
+        key = "%s-%d" % (day, used + 1)
         db.execute("INSERT INTO auto_guides (week, state, note, at) VALUES (?,'working','Starting…',?)",
                    (key, now_here().isoformat(timespec="minutes")))
-    threading.Thread(target=safely, args=(key,), daemon=True).start()
+    threading.Thread(target=safely, args=(key, None, payload.idea or None), daemon=True).start()
     return summary()

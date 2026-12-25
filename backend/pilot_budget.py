@@ -7,6 +7,7 @@ This controls the wrapped PDF/research operations, not other account usage.
 from contextlib import contextmanager, closing
 from datetime import datetime
 from zoneinfo import ZoneInfo
+import math
 import sqlite3
 import time
 import uuid
@@ -82,11 +83,15 @@ def reserve(category, cents, operation, now=None):
         return identifier
 
 
+def ceiling(system, problem, output_tokens):
+    """Whole cents that one text call can never exceed: every input byte counted as a token, at the
+    highest price GPT-4o has been sold at ($5 in, $15 out, per million tokens)."""
+    size = len(system.encode('utf-8')) + len(problem.encode('utf-8')) + 200
+    return math.ceil(size * 0.0005 + output_tokens * 0.0015)
+
+
 def writing(model, problem, output_tokens, operation='pdf-guide', cents=100):
-    # A caller may set aside less than $1, never less than 25 cents: 16 KB in and 4,000 tokens out
-    # cost under 15 cents at every published GPT-4o price.
-    if cents < 25:
-        raise ValueError('Reservation is below the cost ceiling')
+    # A caller may set aside its own exact ceiling() instead of the flat $1.
     # $1 ceilings exceed the verified GPT-4o text price for these bounded inputs.
     # No tools, images, custom base URL or automatic retries are allowed.
     if not configured():

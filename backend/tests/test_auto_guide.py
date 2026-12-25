@@ -1,6 +1,7 @@
 """The weekly guide writer: one guide a week, a separate editor, and never a sale without the owner's yes."""
 import datetime
 import json
+import re
 from contextlib import closing
 
 import pytest
@@ -15,7 +16,7 @@ QUESTION = "How to get my kids to listen the first time"
 
 def chapter(n, extra=""):
     return {"heading": "Step %d for calmer days" % n, "steps": ["Get close, then speak once.", "Wait ten seconds."],
-            "body": ["Chapter %d part %d. " % (n, p) + "Get down to eye level and use a calm voice so your child can hear you. " * 5 + extra for p in range(4)]}
+            "body": ["Chapter %d part %d. " % (n, p) + "Get down to eye level and use a calm voice so your child can hear you. " * 5 + extra for p in range(5)]}
 
 
 @pytest.fixture
@@ -49,10 +50,11 @@ def writer(monkeypatch, verdicts, extra=""):
     def ask(kind, system, words, temperature=0.6):
         calls.append(kind.__name__)
         assert len(words.encode()) <= 16000                       # the pilot refuses anything longer
-        budget.writing("gpt-4o", words, 4000, "auto-guide", ag.CALL_CENTS)
-        if kind is ag.Opening:
+        assert 6 <= budget.ceiling(system, words, 4000) <= 17
+        budget.writing("gpt-4o", words, 4000, "auto-guide", budget.ceiling(system, words, 4000))
+        if kind is ag.Plan:
             return kind.model_validate({"title": "Heard the First Time", "subtitle": "How to get kids to listen the first time without a fight",
-                                        "outline": ["Step %d" % n for n in range(1, 11)], "sections": [chapter(n, extra if n == 2 else "") for n in range(1, 6)]})
+                                        "chapters": [{"heading": "Step %d" % n, "covers": "One hard moment of the day."} for n in range(1, 11)]})
         if kind is ag.Printables:
             return kind.model_validate({"kicker": "Calm Parent Plan", "keywords": ["toddler tantrums", "get kids to listen"], "sections": [
                 {"heading": "Printable: Daily checklist", "body": ["Tick each one."], "checklist": ["Got close first"] * 8},
@@ -60,9 +62,9 @@ def writer(monkeypatch, verdicts, extra=""):
                 {"heading": "Broken page", "body": []}]})
         if kind is ag.Verdict:
             return ag.Verdict(**verdicts.pop(0) if len(verdicts) > 1 else verdicts[0])
-        if "Rewrite only" in system:
-            return kind.model_validate({"sections": [chapter(2)]})
-        return kind.model_validate({"sections": [chapter(n) for n in range(6, 11)]})
+        numbers = [int(n) for n in re.findall(r"\d+", words.rsplit("Write only", 1)[1])]
+        repairing = "The editor refused" in words
+        return kind.model_validate({"sections": [chapter(n, extra if n == 2 and not repairing else "") for n in numbers]})
     monkeypatch.setattr(ag, "ask", ask)
     return calls
 
@@ -135,7 +137,11 @@ def test_monday_only_once_a_week_and_never_when_off_or_out_of_allowance(site, mo
     assert "WEEKLY PDF GUIDE" in __import__("backend.daily_report", fromlist=["x"]).build(refresh=False)
 
 
-def test_write_now_once_a_day(site, monkeypatch):
-    monkeypatch.setattr(ag, "safely", lambda *a: None)
-    assert site.post("/api/v1/auto-guide/now").status_code == 200
-    assert site.post("/api/v1/auto-guide/now").status_code == 409
+def test_write_now_is_limited_and_a_held_guide_can_be_written_again(site, monkeypatch):
+    seen = []
+    monkeypatch.setattr(ag, "safely", lambda *a: seen.append(a[2]))
+    assert site.post("/api/v1/auto-guide/now", json={"idea": 4}).status_code == 409     # not held
+    ag.record("w1", "held", "x", 4)
+    assert site.post("/api/v1/auto-guide/now", json={"idea": 4}).status_code == 200
+    assert [site.post("/api/v1/auto-guide/now", json={}).status_code for _ in range(3)] == [200, 200, 409]
+    assert 4 in seen
