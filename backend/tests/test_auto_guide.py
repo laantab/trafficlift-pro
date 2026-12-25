@@ -143,5 +143,10 @@ def test_write_now_is_limited_and_a_held_guide_can_be_written_again(site, monkey
     assert site.post("/api/v1/auto-guide/now", json={"idea": 4}).status_code == 409     # not held
     ag.record("w1", "held", "x", 4)
     assert site.post("/api/v1/auto-guide/now", json={"idea": 4}).status_code == 200
-    assert [site.post("/api/v1/auto-guide/now", json={}).status_code for _ in range(3)] == [200, 200, 409]
+    assert [site.post("/api/v1/auto-guide/now", json={}).status_code for _ in range(5)] == [200, 200, 200, 200, 409]
     assert 4 in seen
+
+
+def test_small_slips_in_the_answer_are_tidied():
+    made = ag.Chapters.model_validate(ag.tidy({"sections": [{"heading": "The shoes by the door " * 8, "body": "One.\n\nTwo.", "steps": ["Go now"] * 14, "table": None}]}))
+    assert made.sections[0].body == ["One.", "Two."] and len(made.sections[0].steps) == 12 and len(made.sections[0].heading) <= 90

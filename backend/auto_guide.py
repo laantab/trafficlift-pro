@@ -37,7 +37,7 @@ TOPICS = ("Parenting", "School and learning")
 MOST_CENTS = 300                              # one guide's calls, with a full repair, set aside less than this
 READ_BYTES = 13000                            # one reading must fit the pilot's 16 KB limit
 MIN_SCORE, MIN_WORDS, CHAPTER_WORDS = 40, 3000, 240
-TRIES_A_DAY = 3
+TRIES_A_DAY = 5
 AUTHOR, WEBSITE = "Lonnie Brown", "https://www.keepitrealnow.com"
 # A problem to solve, not small talk ("How do you see yourself parenting?").
 GOOD = re.compile(r"^how (to|(do|can|should|would) (i|we)|(do|can|should|would) you (help|stop|get|teach|handle|deal|build|make|keep|talk))\b", re.I)
@@ -144,7 +144,32 @@ class Verdict(BaseModel):
 
 
 def ask(kind, system, words, temperature=0.6):
-    """One paid call, reserved first. Raises ValueError when the answer is not usable."""
+    """One answer, asked for a second time when the first is not usable. Raises ValueError after that."""
+    try:
+        return ask_once(kind, system, words, temperature)
+    except ValueError:
+        return ask_once(kind, system, words, temperature)
+
+
+def tidy(value):
+    """Small slips in the answer's shape that lose nothing: a text where a list belongs, or a list a little too long."""
+    if isinstance(value, dict):
+        value = {key: tidy(item) for key, item in value.items() if item is not None}
+        for key in ("body", "steps", "checklist", "lines", "notes"):
+            if isinstance(value.get(key), str):
+                value[key] = [part.strip() for part in value[key].split("\n") if part.strip()]
+        for key in ("steps", "body", "lines", "keywords", "notes"):
+            if isinstance(value.get(key), list):
+                value[key] = value[key][:12]
+        for key, most in (("title", 70), ("subtitle", 140), ("kicker", 40), ("heading", 90), ("covers", 600)):
+            if isinstance(value.get(key), str):
+                value[key] = pdf_ideas.short(value[key], most)
+        return value
+    return [tidy(item) for item in value] if isinstance(value, list) else value
+
+
+def ask_once(kind, system, words, temperature):
+    """One paid call, reserved first."""
     from openai import OpenAI
     from backend import pilot_budget
     model = os.getenv("OPENAI_MODEL", "gpt-4o")
@@ -153,8 +178,10 @@ def ask(kind, system, words, temperature=0.6):
         model=model, temperature=temperature, max_tokens=4000, response_format={"type": "json_object"},
         messages=[{"role": "system", "content": system}, {"role": "user", "content": words}])
     try:
-        return kind.model_validate_json(reply.choices[0].message.content or "")
-    except ValidationError as error:
+        return kind.model_validate(tidy(json.loads(reply.choices[0].message.content or "")))
+    except (ValidationError, ValueError) as error:
+        why = "; ".join("%s: %s" % (".".join(map(str, e["loc"])), e["msg"]) for e in error.errors()[:4]) if isinstance(error, ValidationError) else "not JSON"
+        log.warning("AUTOGUIDE unusable %s (%s, ended by %s)", kind.__name__, why, reply.choices[0].finish_reason)
         raise ValueError("unusable draft") from error
 
 
@@ -178,8 +205,10 @@ def write_chapters(problem, plan, numbers, extra=""):
                    "Write only chapter%s %s now, in full." % (problem, plan.title, plan.subtitle, everything, extra,
                                                              "s" if len(pair) > 1 else "", " and ".join(map(str, pair))))
         if len(made.sections) != len(pair):
+            log.warning("AUTOGUIDE wanted chapters %s, got %d", pair, len(made.sections))
+        if len(made.sections) < len(pair):
             raise ValueError("a chapter is missing")
-        done += made.sections
+        done += made.sections[:len(pair)]
     return done
 
 
@@ -344,7 +373,8 @@ def run(week, now=None, again=None):
                 verdict, failed = read(guide, question), failed_checks(guide, question)
             except ValueError:
                 pass                                                # keep the first version and its verdict
-    except ValueError:
+    except ValueError as why:
+        log.warning("AUTOGUIDE stopped: %s", why)
         record(week, "held", "The writer's draft was not usable, so nothing was saved: " + question)
         return "held"
     count = len(plain(guide).split())
