@@ -42,24 +42,64 @@ def save_job(job):
                    (job['state'], json.dumps(job), job['id']))
 
 
-def internal_links(question):
-    """Suggest from published WordPress pages, not invented URLs or private pages."""
-    try:
-        response = blog.requests.get(blog.SITE+'/wp-json/wp/v2/posts',
-            params={'per_page': 50, '_fields': 'link,title,excerpt', 'status': 'publish'},
-            timeout=10, allow_redirects=False)
-        rows = response.json() if response.status_code == 200 else []
-        words = blog.key_words(question)
-        choices = []
+def internal_links(question, article_title="", product_name=""):
+    """Find genuinely related, public site content before any paid writing.
+
+    A search question alone may not contain the words in the article title
+    (e.g. "What do I get a grandchild" vs. "gift"). Use the planned title,
+    the exact product name and published excerpts, not just old post titles.
+    Include specifically relevant guide/product pages, never invented links.
+    """
+    from html import unescape
+
+    def plain(text):
+        return " ".join(unescape(re.sub(r"<[^>]+>", " ", str(text or ""))).split())
+
+    def phrase(text):
+        return " ".join(re.findall(r"[a-z0-9]+", plain(text).lower()))
+
+    weak = blog.key_words("has have everything thing things idea ideas best simple easy practical today new how make get book guide product")
+    topic_words = blog.key_words(question + " " + article_title) - weak
+    product_words = blog.key_words(product_name) - weak
+    product_phrase = phrase(product_name)
+    distinct = topic_words - blog.key_words("gift family child parent book guide")
+    generic_pages = {blog.SITE + path for path in ("/", "/blog/", "/books/", "/shop/", "/reviews/", "/podcast/", "/privacy-policy/", "/disclaimer/")}
+    choices = {}
+    for kind in ("posts", "pages"):
+        try:
+            response = blog.requests.get(blog.SITE + "/wp-json/wp/v2/" + kind,
+                params={"per_page": 100, "_fields": "link,title,excerpt", "status": "publish"},
+                timeout=10, allow_redirects=False)
+            rows = response.json() if response.status_code == 200 else []
+        except (ValueError, AttributeError, TypeError, blog.requests.RequestException):
+            continue
         for row in rows if isinstance(rows, list) else []:
-            url = row.get('link', '')
-            title = re.sub('<[^>]+>', '', str(row.get('title', {}).get('rendered', '')))[:180]
-            score = len(words & blog.key_words(title))
-            if score and url.startswith(blog.SITE+'/'):
-                choices.append({'title': title, 'url': url, 'relevance': score})
-        return sorted(choices, key=lambda r: -r['relevance'])[:3]
-    except (ValueError, AttributeError, TypeError, blog.requests.RequestException):
-        return []
+            if not isinstance(row, dict):
+                continue
+            url = row.get("link", "")
+            if not isinstance(url, str) or not url.startswith(blog.SITE + "/") or url in generic_pages:
+                continue
+            title_data, excerpt_data = row.get("title") or {}, row.get("excerpt") or {}
+            if not isinstance(title_data, dict) or not isinstance(excerpt_data, dict) or excerpt_data.get("protected"):
+                continue
+            title = plain(title_data.get("rendered", ""))[:180]
+            excerpt = plain(excerpt_data.get("rendered", ""))
+            if not title:
+                continue
+            title_words = blog.key_words(title)
+            content_words = title_words | blog.key_words(excerpt)
+            matched = topic_words & content_words
+            product_hits = product_words & content_words
+            exact_product = bool(len(product_phrase.split()) >= 2 and
+                (" " + product_phrase + " ") in (" " + phrase(title + " " + excerpt) + " "))
+            # Require a distinctive topic match with corroborating topic or
+            # product terms, or the explicit product name in published content.
+            if not (exact_product or (matched & distinct and (len(matched) >= 2 or product_hits))):
+                continue
+            score = 8 * int(exact_product) + 3 * len(topic_words & title_words) + len(matched) + 2 * len(product_hits)
+            if url not in choices or score > choices[url]["relevance"]:
+                choices[url] = {"title": title, "url": url, "relevance": score}
+    return sorted(choices.values(), key=lambda r: (-r["relevance"], r["url"]))[:3]
 
 
 def quality(draft, product, sources, links):
@@ -125,7 +165,7 @@ def write_article(context):
             'prose, 750-900 words (never under 650), with the search phrase in the first h2 and in the picture alt text, written as HTML only (p, h2, ul, li, strong, a, img; never Markdown), short paragraphs, three h2 headings, a list and bold key points. '
             'Title <=65 characters; description 120-160 characters; slug <=60 characters. Include the search '
             'phrase in title, description, slug, first paragraph and a heading. Cite source URLs beside supported '
-            'claims. Use only supplied URLs. Add a relevant supplied internal article, exact product link, supplied '
+            'claims. Use only supplied URLs. Add a relevant supplied internal article or guide/product page, exact product link, supplied '
             'affiliate disclosure and signup invitation. Include the supplied inside image URL with descriptive '
             'alt text. image must equal supplied main_image. Close with a useful linked next step. '
             'No medical/financial/legal advice, no promises of sales, no scripts, styles, embeds or fake testimonials.')},
@@ -244,7 +284,7 @@ def prepare_job(n, main_image, inside_image, identifier):
         inside = blog.picture_address(inside_image)
         if not main or not inside:
             raise HTTPException(422, 'Both images must exist in your website media library.')
-        links = internal_links(product['question'])
+        links = internal_links(product['question'], product['title'], product['product'])
         if not links:
             raise HTTPException(409, 'No relevant published internal article was found. No paid writing was requested.')
         pages = pdf_ideas.search(product['question'])
