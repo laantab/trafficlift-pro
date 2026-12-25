@@ -213,7 +213,8 @@ def run(day):
         if job.get("state") == "review" and not quality.get("local_overlap"):
             job["state"] = "needs_attention"    # a weak draft: let the topic be written once more
             blog_assistant.save_job(job)
-        record(day, "needs you", "Draft saved for your review, not published (%s): %s" % (why, topic["title"]), n)
+        message = "Draft saved for your review, not published" if job.get("draft") else "Stopped before a complete draft, not published"
+        record(day, "needs you", "%s (%s): %s" % (message, why, topic["title"]), n)
         return "needs you"
     try:
         blog_assistant.accept_job(n, job["id"])

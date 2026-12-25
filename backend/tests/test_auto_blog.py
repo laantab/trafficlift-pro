@@ -22,7 +22,7 @@ def ready(tmp_path, monkeypatch):
     with budget.database() as db:
         db.execute("INSERT INTO policy VALUES(1,1)")
     monkeypatch.setattr(blog, "picture_address", lambda n: blog.SITE + "/wp-content/uploads/2026/12/family.jpg")
-    monkeypatch.setattr(assistant, "internal_links", lambda q: [{"title": "School", "url": blog.SITE + "/tell-school-child-bullied-group-chat/"}])
+    monkeypatch.setattr(assistant, "internal_links", lambda *args: [{"title": "School", "url": blog.SITE + "/tell-school-child-bullied-group-chat/"}])
     monkeypatch.setattr(assistant.pdf_ideas, "search", lambda q: [
         {"title": "One", "url": "https://example.org/one", "snippet": "a"},
         {"title": "Two", "url": "https://example.org/two", "snippet": "b"}])
@@ -110,3 +110,11 @@ def test_stopped_topic_gets_one_more_try(tmp_path, monkeypatch):
     with closing(a.database()) as db, db:
         db.execute("INSERT INTO drafts VALUES('c',2,'needs_attention','{}')")
     assert auto_blog.tried() == {2, 3}
+
+
+def test_link_preflight_stop_is_not_reported_as_a_saved_draft(ready, monkeypatch):
+    monkeypatch.setattr(assistant, "internal_links", lambda *args: [])
+    monkeypatch.setattr(assistant, "write_article", lambda c: pytest.fail("no writing when preflight stops"))
+    assert auto_blog.tick(MORNING) == "needs you"
+    assert "Stopped before a complete draft" in auto_blog.report_lines()[1]
+    assert ready.calls == []
