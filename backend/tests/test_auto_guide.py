@@ -62,7 +62,7 @@ def writer(monkeypatch, verdicts, extra=""):
                 {"heading": "Broken page", "body": []}]})
         if kind is ag.Verdict:
             return ag.Verdict(**verdicts.pop(0) if len(verdicts) > 1 else verdicts[0])
-        numbers = [int(n) for n in re.findall(r"\d+", words.rsplit("Write only", 1)[1])]
+        numbers = [int(n) for n in re.findall(r"\d+", words.rsplit("Write only", 1)[1].split("now")[0])]
         repairing = "The editor refused" in words
         return kind.model_validate({"sections": [chapter(n, extra if n == 2 and not repairing else "") for n in numbers]})
     monkeypatch.setattr(ag, "ask", ask)

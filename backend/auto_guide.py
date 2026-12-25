@@ -34,9 +34,9 @@ router = APIRouter()
 ZONE = ZoneInfo("America/Los_Angeles")
 RUN_DAY, RUN_HOUR, LAST_HOUR = 0, 7, 21       # Monday, from 7 AM; a day that is missed until 9 PM is skipped
 TOPICS = ("Parenting", "School and learning")
-MOST_CENTS = 300                              # one guide's calls, with a full repair, set aside less than this
+MOST_CENTS = 350                              # one guide's calls, with a full repair, set aside less than this
 READ_BYTES = 13000                            # one reading must fit the pilot's 16 KB limit
-MIN_SCORE, MIN_WORDS, CHAPTER_WORDS = 40, 3000, 240
+MIN_SCORE, MIN_WORDS, CHAPTER_WORDS = 40, 2600, 230
 TRIES_A_DAY = 5
 AUTHOR, WEBSITE = "Lonnie Brown", "https://www.keepitrealnow.com"
 # A problem to solve, not small talk ("How do you see yourself parenting?").
@@ -185,38 +185,45 @@ def ask_once(kind, system, words, temperature):
         raise ValueError("unusable draft") from error
 
 
-SECTION = '{"heading": text, "body": [6 paragraphs of 50 to 80 words each], "steps": [4 to 6 short action steps]}'
+SECTION = '{"heading": text, "body": [8 paragraphs of 50 to 80 words each], "steps": [4 to 6 short action steps]}'
 DEPTH = (
-    "Each chapter needs at least 350 words in its body. Build it in this order: a real moment a parent will recognize, told in the second "
-    "person; why the child acts that way, in plain words; exactly what to do, in order; the exact words to say, given after a colon, with a "
-    "version for a preschooler and one for an older child; the mistake most parents make here; and what to do when it does not work the first "
-    "week. Be concrete: name the toy, the shoes, the bus, the clock. Never write sentences that could fit any parenting article, such as "
+    "The chapter needs 400 to 550 words in its body, in 8 full paragraphs of 4 or more sentences: 1) a real moment a parent will recognize, "
+    "told in the second person; 2) why the child acts that way, in plain words; 3) and 4) exactly what to do, in order, with the small details "
+    "of where to stand, when to start and how long to wait; 5) the exact words to say to a preschooler and what to do if the child says no; "
+    "6) the exact words for a child of 7 to 10; 7) the mistake most parents make here and what to do instead; 8) what to change when it does "
+    "not work the first week. Be concrete: name the toy, the shoes, the bus, the clock. Never write sentences that could fit any parenting article, such as "
     "consistency is key or create a supportive environment. ")
 
 
-def write_chapters(problem, plan, numbers, extra=""):
-    """The asked-for chapters, in full, two at a time so each one gets room."""
+def body_words(section):
+    return len(" ".join(section.body).split())
+
+
+def write_chapters(problem, plan, numbers, extra="", used=()):
+    """The asked-for chapters in full, one at a time so each gets room, each told which tips are already taken."""
     everything = "\n".join("%d. %s: %s" % (n, c.heading, c.covers) for n, c in enumerate(plan.chapters, 1))
-    done = []
-    for start in range(0, len(numbers), 2):
-        pair = numbers[start:start + 2]
-        made = ask(Chapters, RULES + DEPTH + 'JSON: {"sections": [each ' + SECTION + "]}.",
-                   "Question the guide answers: %s\nTitle: %s: %s\nAll chapters, so you do not repeat another one:\n%s\n%s\n"
-                   "Write only chapter%s %s now, in full." % (problem, plan.title, plan.subtitle, everything, extra,
-                                                             "s" if len(pair) > 1 else "", " and ".join(map(str, pair))))
-        if len(made.sections) != len(pair):
-            log.warning("AUTOGUIDE wanted chapters %s, got %d", pair, len(made.sections))
-        if len(made.sections) < len(pair):
-            raise ValueError("a chapter is missing")
-        done += made.sections[:len(pair)]
+    done, used = [], list(used)
+    for number in numbers:
+        words = ("Question the guide answers: %s\nTitle: %s: %s\nAll chapters:\n%s\n%s\nTips other chapters already use, so find different ones:\n- %s\n"
+                 "Write only chapter %d now, in full. Open with a moment no other chapter uses." % (
+                     problem, plan.title, plan.subtitle, everything[:5000], extra, "\n- ".join(used)[-4000:] or "none yet", number))
+        system = RULES + DEPTH + 'JSON: {"sections": [one ' + SECTION + "]}."
+        section = ask(Chapters, system, words).sections[0]
+        if body_words(section) < CHAPTER_WORDS:                    # too short: have it filled out once
+            longer = ask(Chapters, system, words + "\nThis version is too short. Keep what is good and make every paragraph fuller and more specific:\n"
+                         + "\n".join(section.body)).sections[0]
+            section = max(section, longer, key=body_words)
+        done.append(section)
+        used += section.steps
     return done
 
 
 def write(problem):
     plan = ask(Plan, RULES + (
-        'Plan a guide of exactly 10 chapters that a parent would gladly pay for. Chapter 1 gives one thing to try today. The middle chapters '
-        'each solve one specific hard moment of the day. The last ones cover a 7-day plan, slipping back, and keeping it going. No two '
-        'chapters may overlap, and none may be general theory. JSON: {"title": punchy title under 60 characters, "subtitle": one line under '
+        'Plan a guide of exactly 10 chapters that a parent would gladly pay for. Chapter 1 gives one method to try today. Chapters 2 to 7 '
+        'each solve one different hard moment, with its own method, not the same method again. Chapter 8 handles a child who flatly says no. '
+        'Chapter 9 is a 7-day plan that says what to do on day 1, day 2 and so on to day 7. Chapter 10 is what to do when things slip back '
+        'after a few good weeks. No two chapters may share a method, and none may be general theory. JSON: {"title": punchy title under 60 characters, "subtitle": one line under '
         '120 characters that uses the main words of the question, "chapters": [10 of {"heading": specific heading under 80 characters, '
         '"covers": 2 sentences on exactly what is in it}]}.'),
         "Plan the guide that solves this problem people are asking about: " + problem)
@@ -281,10 +288,11 @@ def read(guide, problem):
 def read_part(guide, problem, numbers):
     return ask(Verdict, (
         "You are a strict editor in chief. You did not write this guide. Parents will pay for it under an educator's name. "
-        "Look for reasons to refuse it. Ask for changes if any chapter: is unsafe or unkind advice for a child; gives medical, legal or "
+        "Refuse it, with the verdict changes, for a fault that would make a fair buyer want a refund or could harm a child. Put smaller "
+        "suggestions in the notes and still pass it. Faults that must be refused: a chapter gives unsafe or unkind advice for a child; gives medical, legal or "
         "money advice; states a fact, number, study or quote with no source; promises results; is vague filler; repeats another chapter; "
-        "contradicts another chapter; could have come from any free article; or does not help with the question. Also ask for changes if the title promises something the "
-        'chapters do not give. Saying when to talk to a teacher or pediatrician is right and is not medical advice. Chapters headed '
+        "contradicts another chapter; could have come from any free article; or does not help with the question. Refuse it too if the title promises something the "
+        'chapters do not give. Suggesting a talk with a teacher, counselor or pediatrician is right and is not medical advice. Chapters headed '
         'Printable are fill-in pages, so judge only whether they are useful. Return JSON: {"verdict": "pass" or "changes", "notes": [short plain notes, each naming its chapter number '
         'when it is about one], "chapters": [numbers of the chapters that must be rewritten]}.'),
         "The question it must answer: %s\nAll chapters: %s\nYou are reading chapters %d to %d now.\n\n%s" % (
@@ -302,7 +310,7 @@ def weak_chapters(guide):
     for number, section in enumerate(guide.sections, 1):
         text = " ".join(pdf_ideas.section_text(section.model_dump()))
         if (any(rule.search(text) for rule in (pdf_ideas.PROMISES, pdf_ideas.UNSOURCED, pdf_ideas.QUOTED, pdf_ideas.LEFTOVER))
-                or (not section.printable and len(" ".join(section.body).split()) < CHAPTER_WORDS)):
+                or (not section.printable and body_words(section) < CHAPTER_WORDS)):
             weak.append(number)
     return weak
 
@@ -316,7 +324,8 @@ def repair(guide, problem, numbers, notes):
     plan = Plan.model_construct(title=guide.title, subtitle=guide.subtitle, chapters=[
         Topic.model_construct(heading=s.heading, covers=" ".join(s.steps)[:300]) for s in chapters])
     sections = list(guide.sections)
-    fixed = write_chapters(problem, plan, numbers, "The editor refused the first version. Fix these notes:\n- " + "\n- ".join(notes)[:3000])
+    kept = [step for n, s in enumerate(chapters, 1) if n not in numbers for step in s.steps]
+    fixed = write_chapters(problem, plan, numbers, "The editor refused the first version. Fix these notes:\n- " + "\n- ".join(notes)[:2500], kept)
     for number, section in zip(numbers, fixed):
         sections[number - 1] = section
     return guide.model_copy(update={"sections": sections})
