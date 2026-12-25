@@ -53,7 +53,7 @@ def render_stock_video(directory, product, media, lines):
     import soundfile as sf
     from backend.photo_video import check_video, check_narration_audio
     from backend import campaign_editor as editor
-    from backend.campaigns import posts
+    from backend.campaigns import posts, repair_muxed_narration
     editor.check_copy(product, lines, posts(product, lines))
     clips, rate = speak(lines)
     tracks, parts = [], []
@@ -80,8 +80,9 @@ def render_stock_video(directory, product, media, lines):
     check_narration_audio(directory / "voice.wav")
     seconds = len(audio) / rate
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", "parts", "-i", "voice.wav",
-                    "-t", str(seconds), "-c:v", "copy", "-c:a", "aac", "-movflags", "+faststart", "video.mp4"],
+                    "-t", str(seconds), "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", "video.mp4"],
                    cwd=directory, check=True, timeout=300)
+    repair_muxed_narration(directory, rate, seconds)     # AAC can push loud speech over full scale
     check_video(directory / "video.mp4", seconds)
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", "video.mp4", "-ss", str(sum(len(t) for t in tracks[:-1]) / rate),
                     "-vn", "-ac", "1", "closing.wav"], cwd=directory, check=True, timeout=45)

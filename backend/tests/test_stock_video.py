@@ -41,3 +41,20 @@ def test_clips_and_photos_become_one_checked_vertical_video(tmp_path, monkeypatc
     probe = json.loads(subprocess.check_output(["ffprobe", "-v", "error", "-show_streams", "-of", "json", str(out / "video.mp4")]))
     video = next(s for s in probe["streams"] if s["codec_type"] == "video")
     assert (video["width"], video["height"], video["pix_fmt"]) == (1080, 1920, "yuv420p")
+
+
+def test_a_loud_voice_that_the_sound_encoder_pushes_too_high_is_turned_down_not_failed(tmp_path, monkeypatch):
+    def loud(lines):
+        clips, rate = tone(lines)
+        return [(.89 * np.sign(np.sin(2 * np.pi * 200 * np.arange(len(c)) / rate))).astype(np.float32) for c in clips], rate
+    monkeypatch.setattr(stock_video, "speak", loud)
+    photo = tmp_path / "photo.jpg"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=teal:size=1600x1200", "-frames:v", "1",
+                    "-pix_fmt", "yuvj420p", str(photo)], check=True)
+    item = growth.stock_entry(1)
+    product = {"name": growth.ACCOUNT, "destination": growth.PROFILE, "feature": item["topic"], "prompt": "",
+               "affiliate": False, "cover_text": item["cover_text"]}
+    out = tmp_path / "job"
+    out.mkdir()
+    stock_video.render_stock_video(out, product, [photo] * 4, [scene["say"] for scene in item["scenes"]])
+    assert verified(out, "video") and not (out / "audio-headroom.mp4").exists()
