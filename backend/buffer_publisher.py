@@ -216,6 +216,53 @@ def queue_campaign(job, product_key, product_name, board="", skip_pinterest=Fals
     return sorted(set(sent), key=sent.index)
 
 
+def tip_share_time(now=None):
+    """Now, or 10:30 AM Pacific for a video finished overnight."""
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    from backend import kitchen_push
+    now = now or datetime.now(ZoneInfo("America/Los_Angeles"))
+    hour, minute = kitchen_push.FIRST_SHARE
+    return max(now, now.replace(hour=hour, minute=minute, second=0, microsecond=0)).timestamp()
+
+
+def after_tip(day, job, now=None):
+    """Share a finished kitchen push tip on TikTok and Pinterest, once each. Never raises.
+
+    X is left out: these carry an Amazon link, and X is not on the owner's Amazon site list."""
+    try:
+        from backend import growth_api, growth_plan, kitchen_push
+        if day not in kitchen_push.DAYS or not key():
+            return []
+        item, video = growth_plan.stock_entry(day), growth_api.root() / job / "video.mp4"
+        note = growth_plan.DISCLOSURE
+        due, sent = tip_share_time(now), []
+        found = [c for c in channels()[1] if c["service"] in ("tiktok", "pinterest")]
+        with closing(database()) as db, db:
+            for channel in found:
+                if channel["service"] == "pinterest":
+                    boards = ((channel.get("metadata") or {}).get("boards")) or []
+                    board = next((b["serviceId"] for b in boards if "kitchen" in b["name"].lower()), "")
+                    if not board:
+                        continue
+                    link = growth_plan.LINKS[day]
+                    text = (item["caption"] + "\n\n" + note + "\n\n" + " ".join(item["hashtags"]))[:PIN_TEXT]
+                else:
+                    board, link = "", ""
+                    text = tiktok_caption(item["caption"] + "\n\n" + growth_plan.kitchen_push.END_LINE + "\n\n" + note
+                                          + "\n\n" + " ".join(item["hashtags"]))
+                if db.execute("""INSERT OR IGNORE INTO posts(source,identifier,channel,service,due,state,title,text,video_path,board,url)
+                                 VALUES('growth',?,?,?,?,'scheduled',?,?,?,?,?)""",
+                              (job, channel["id"], channel["service"], due, item["topic"][:PIN_TITLE], text,
+                               str(video), board, link)).rowcount:
+                    sent.append(SERVICES[channel["service"]])
+        start()
+        return sent
+    except Exception:
+        log.exception("Kitchen tip was not handed to Buffer")
+        return []
+
+
 def upload(path, org):
     """Store the video on Buffer's servers, which it requires before posting."""
     data = Path(path).read_bytes()
