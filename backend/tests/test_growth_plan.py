@@ -329,7 +329,7 @@ def test_plan_day_follows_the_owners_clock_not_the_servers(monkeypatch):
 
 
 def test_every_day_carries_an_amazon_link_with_the_disclosure():
-    assert sorted(growth.LINKS) == list(range(1, 31))
+    assert sorted(growth.LINKS) == list(range(1, 31)) + list(growth.kitchen_push.DAYS)
     for day, link in growth.LINKS.items():
         assert link.startswith(("https://www.amazon.com/dp/", "https://link.amazon/")), (day, link)
         assert "tag=keepitreal039-20" in link or link.startswith("https://link.amazon/")

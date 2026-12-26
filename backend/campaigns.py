@@ -167,6 +167,23 @@ NEXT_UP = [
 
 
 
+# The Day We Met, the newspaper's couples edition, from January 2 to Valentine's Day 2027. Each runs once,
+# and the two middle lines change with the opening so the whole video is about the couple.
+VALENTINE = (datetime.date(2027, 1, 2), datetime.date(2027, 2, 14))
+DAY_WE_MET = [
+    ("Do you remember what was in the news the day you met?", "The Day You Met"),
+    ("Flowers are gone in a week. What if you gave them the day you met?", "Not Flowers"),
+    ("Before you buy another box of chocolates, look at this Valentine's gift.", "Skip The Chocolate"),
+    ("What was the world doing the day you two met?", "You Two"),
+    ("You still need a Valentine's gift. Why not print the day you met?", "Print It"),
+    ("Your love story deserves a front page.", "Front Page Love"),
+    ("Could you name one headline from the day you met?", "One Headline"),
+]
+DAY_WE_MET_LINES = ("The Day We Met edition is a vintage-style newspaper about your date.",
+                    "Add your own photo to the front page and print it at home.")
+DAY_WE_MET_FOLLOW = "Follow for gifts with a story behind them."
+
+
 SITE = "keepitrealnow.com"
 
 
@@ -190,8 +207,21 @@ def next_up(product, used_hooks):
     return None
 
 
-def with_next_up(product, lines, used_hooks):
+def day_we_met(product, used_hooks, today=None):
+    """The next unused The Day We Met (hook, cover) while it is in season, or None."""
+    today = today or datetime.date.today()
+    if "day i was born" not in str(product.get("name", "")).casefold() or not VALENTINE[0] <= today <= VALENTINE[1]:
+        return None
+    used = {str(h).strip().casefold() for h in used_hooks}
+    return next((pair for pair in DAY_WE_MET if pair[0].casefold() not in used), None)
+
+
+def with_next_up(product, lines, used_hooks, today=None):
     """Swap in this product's next-up opening and add its follow line to the closing. Returns (product, lines)."""
+    couple = day_we_met(product, used_hooks, today)
+    if couple:
+        lines = [couple[0], *DAY_WE_MET_LINES, lines[-1].rstrip() + " " + DAY_WE_MET_FOLLOW]
+        return {**product, "cover_text": couple[1], "next_up": True, "follow_line": DAY_WE_MET_FOLLOW}, lines
     chosen = next_up(product, used_hooks)
     if not chosen:
         return product, lines

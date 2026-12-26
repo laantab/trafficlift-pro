@@ -34,7 +34,7 @@ from backend.stock_video import render_stock_video
 
 router = APIRouter()
 log = logging.getLogger(__name__)
-MAX_VIDEOS = 60
+MAX_VIDEOS = 120
 FRAME = (930, 940)
 NUMBERS = ("views", "watch_seconds", "retention", "likes", "comments", "shares", "saves",
            "profile_visits", "follower_change")
@@ -295,8 +295,9 @@ def build_stock(job, product, queries, lines):
         finally:
             render_lock.release()
         if status == "ready" and day and day["day"] is not None:      # one-off videos never post by themselves
-            from backend import growth_facebook, growth_instagram, growth_youtube
+            from backend import buffer_publisher, growth_facebook, growth_instagram, growth_youtube
             growth_youtube.after_video(day["day"], job)
+            buffer_publisher.after_tip(day["day"], job)
             growth_facebook.after_video(day["day"], job)
             growth_instagram.after_video(day["day"], job)
 
@@ -420,6 +421,31 @@ def make_todays_video():
         log.info("Today's stock video is waiting: %s", waiting.detail)
 
 
+def make_second_video(now=None):
+    """During the two-week kitchen push, make one more kitchen tip each afternoon. Tried at most twice a day."""
+    from zoneinfo import ZoneInfo
+    from backend import kitchen_push, scoreboard
+    now = now or datetime.datetime.now(ZoneInfo("America/Los_Angeles"))
+    if not kitchen_push.on(now.date()) or now.hour < kitchen_push.SECOND_HOUR:
+        return
+    if not stock_media.configured() or not (studio.storage() / "growth" / "growth.sqlite").exists():
+        return
+    with closing(database()) as db, db:
+        if not setting(db, "start"):
+            return
+        todays_day(db)                      # the first video keeps its own choice
+        day = scoreboard.second_pick(db, now.date().isoformat())
+        if day is None:
+            return
+        tries = [row[0] for row in db.execute("SELECT status FROM videos WHERE day=?", (day,))]
+    if len(tries) >= 2 or any(status in ("ready", "rendering", "held") for status in tries):
+        return
+    try:
+        start_stock(day, uuid.uuid4().hex)
+    except HTTPException as waiting:
+        log.info("Today's second video is waiting: %s", waiting.detail)
+
+
 stop = threading.Event()
 worker = None
 
@@ -428,6 +454,7 @@ def run():
     while not stop.wait(600):
         try:
             make_todays_video()
+            make_second_video()
         except Exception:
             log.exception("Daily stock video check failed")
         from backend import growth_facebook, growth_instagram, growth_youtube, scoreboard

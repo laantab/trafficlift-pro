@@ -7,6 +7,8 @@ posts each video personally.
 """
 import re
 
+from backend import kitchen_push
+
 ACCOUNT = "4your Good Health"
 HANDLE = "@hammer2085"
 PROFILE = "https://www.tiktok.com/@hammer2085"
@@ -28,6 +30,7 @@ _ASINS = {
 LINKS = {day: "https://www.amazon.com/dp/%s?tag=%s" % (asin, _TAG) for day, asin in _ASINS.items()}
 LINKS.update({6: "https://link.amazon/B02zYnAbH", 9: "https://link.amazon/B00xkZkHo",
               30: "https://link.amazon/B00xkZkHo"})
+LINKS.update(kitchen_push.LINKS)
 DISCLOSURE = "As an Amazon Associate I earn from qualifying purchases."
 
 
@@ -398,9 +401,9 @@ PRODUCT_OF = {31: "Raising a Reader at 9", 36: "Raising a Reader at 9", 41: "Rai
               33: "Parenting in a Digital Age", 38: "Parenting in a Digital Age",
               34: "Maya and the Missing Moon", 39: "Maya and the Missing Moon",
               35: "Comic Book Creator", 40: "Comic Book Creator"}
-LAST_DAY = max(row[0] for row in _PLAN + _PRODUCT_TIPS)
+LAST_DAY = max(row[0] for row in _PLAN + _PRODUCT_TIPS + kitchen_push.ROWS)
 # Tips the scoreboard makes before any other, in this order. Empty means results alone decide.
-FIRST = tuple(row[0] for row in _PRODUCT_TIPS)
+FIRST = kitchen_push.DAYS + tuple(row[0] for row in _PRODUCT_TIPS)
 _PRODUCT_SEARCHES = {
     31: ["child bored with book", "child choosing book library", "kid reading comic book", "family library books"],
     32: ["wrapping gift", "grandfather birthday", "old newspaper", "family opening gift"],
@@ -627,6 +630,7 @@ _STOCK = {
 # Product tips never claim a personal trial, so their stock-footage script is the script itself.
 _STOCK.update({row[0]: (row[5], [scene[0] for scene in row[7]], _PRODUCT_SEARCHES[row[0]], row[8])
                for row in _PRODUCT_TIPS})
+_STOCK.update(kitchen_push.STOCK)
 
 
 def stock_entry(day):
@@ -640,7 +644,7 @@ def stock_entry(day):
 
 
 def entry(day):
-    for row in _PLAN + _PRODUCT_TIPS:
+    for row in _PLAN + _PRODUCT_TIPS + kitchen_push.ROWS:
         if row[0] == day:
             d, category, fmt, topic, hook, cover, keywords, scenes, caption, tags = row
             return {"day": d, "category": category, "category_name": CATEGORIES[category],
@@ -658,6 +662,11 @@ def plan():
 def product_tips():
     """The tips that lead to the owner's own products, each with the product's name."""
     return [{**entry(row[0]), "product": PRODUCT_OF[row[0]]} for row in _PRODUCT_TIPS]
+
+
+def kitchen_tips():
+    """The two-week kitchen push, each with the plan's own shape."""
+    return [entry(day) for day in kitchen_push.DAYS]
 
 
 def review(item, lines=None):
