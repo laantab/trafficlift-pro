@@ -112,7 +112,7 @@ def test_the_day_we_met_openings_run_only_in_season():
 
 def test_half_the_tips_drop_the_follow_line_spread_over_the_products():
     assert len(kitchen_push.NO_ENDING) == 14 and set(kitchen_push.NO_ENDING) <= set(kitchen_push.TESTED)
-    assert len(kitchen_push.TESTED) == 26
+    assert len(kitchen_push.TESTED) == 28
     kinds = {}
     for day, product, *_ in kitchen_push._TIPS:
         if day in kitchen_push.TESTED:
@@ -126,7 +126,7 @@ def test_half_the_tips_drop_the_follow_line_spread_over_the_products():
 def test_the_two_endings_are_compared_once_videos_have_had_two_days(site):
     now = datetime.datetime.now()
     with closing(growth_youtube.database()) as db, db:
-        rows = [(45, 300, 5), (46, 100, 5), (47, 50, 5), (48, 9000, 0), (43, 7000, 9)]   # 48 is new, 43 is an old one
+        rows = [(45, 300, 5), (46, 100, 5), (47, 50, 5), (48, 9000, 0), (6, 7000, 9)]   # 48 is new, 6 is not a push tip
         for day, views, age in rows:
             db.execute("INSERT INTO shorts VALUES (?,?,?)", (day, "v", (now - datetime.timedelta(days=age)).isoformat()))
             db.execute("INSERT INTO metrics VALUES (?,?,0,'')", (day, views))

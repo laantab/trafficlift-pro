@@ -20,22 +20,22 @@ SHOP = {
 }
 END_LINE = "Follow 4your Good Health for more kitchen tips."
 
-# From tip 45 on, the owner asked to try four rules from a creator's Shorts results (Dec 26 2026):
+# The owner asked to try four rules from a creator's Shorts results (Dec 26 2026):
 # the first picture and words show the problem, the first line is about the viewer, something moves
 # in every shot, and no line only explains. Half of these tips also stop on the last step, without
 # the follow line, so the scoreboard can compare the two halves.
 # (day, product, topic, cover, spoken lines, four footage searches, caption, keywords)
 # Three spoken lines get END_LINE added. Four spoken lines have no follow line.
 _TIPS = [
- (43, "chopper", "Freeze chopped onions for busy nights", "Chop once",
-  ["Stop chopping an onion every single night.", "Chop three at once and freeze them flat in a bag.",
-   "A vegetable chopper makes it quick. Then cook them straight from frozen."],
+ (43, "chopper", "Freeze chopped onions for busy nights", "Chopping again?",
+  ["You are chopping an onion again tonight.", "Chop three at once with a vegetable chopper and freeze them flat in a bag.",
+   "Next time, cook them straight from frozen."],
   ["chopping onion", "diced onion", "frozen vegetables", "cooking onions pan"],
   "Chop onions once, freeze them flat, and cook straight from frozen.", ["onion", "freeze"]),
- (44, "lids", "Cover half a melon without plastic wrap", "No plastic wrap",
-  ["Still fighting with plastic wrap?", "A silicone stretch lid pulls snug over a bowl or half a melon.",
+ (44, "lids", "Cover half a melon without plastic wrap", "Plastic wrap again?",
+  ["You are still fighting with plastic wrap.", "Pull a silicone stretch lid snug over that bowl or half a melon.",
    "Wash it, dry it, and use it again tomorrow."],
-  ["sliced melon", "food storage bowls", "washing dishes", "open fridge food"],
+  ["plastic wrap food", "sliced melon", "washing dishes", "open fridge food"],
   "Silicone stretch lids cover bowls and cut fruit, then wash up to use again.", ["lid", "melon"]),
  (45, "scale", "Stop dirtying measuring cups", "Too many dishes?",
   ["You just dirtied five measuring cups for one cake.", "Put your bowl on a kitchen scale and press the zero button.",
@@ -171,9 +171,8 @@ _TIPS = [
 TAGS = ["#kitchenhacks", "#kitchentips", "#cookingtips", "#homehacks"]
 DAYS = tuple(row[0] for row in _TIPS)
 LINKS = {row[0]: SHOP[row[1]] for row in _TIPS}
-RULES_FROM = 45
 NO_ENDING = tuple(row[0] for row in _TIPS if len(row[4]) == 4)
-TESTED = tuple(day for day in DAYS if day >= RULES_FROM)
+TESTED = DAYS
 
 
 def spoken(lines):
