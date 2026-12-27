@@ -387,7 +387,7 @@ def repair_muxed_narration(directory, rate, seconds):
             gain *= min(.8, .8 / peak)
             subprocess.run(
                 ["ffmpeg", "-v", "error", "-y", "-i", "video.mp4", "-i", "voice.wav",
-                 "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy", "-c:a", "aac",
+                 "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy", "-c:a", "aac", "-aac_pns", "0",
                  "-b:a", "192k", "-af", f"volume={gain:.8f}", "-t", str(seconds),
                  "-movflags", "+faststart", candidate.name],
                 cwd=directory, check=True, timeout=90)
@@ -454,7 +454,7 @@ def render_campaign(directory, product, images, lines):
     def encode():
         subprocess.run(["ffmpeg","-v","error","-y","-f","concat","-safe","0","-i","frames","-i","voice.wav",
                         "-vf","fps=25,scale=in_range=full:out_range=tv,format=yuv420p","-t",str(seconds),"-color_range","tv","-pix_fmt","yuv420p","-c:v","libx264","-threads","2","-preset","veryfast",
-                        "-c:a","aac","-b:a","192k","-movflags","+faststart","video.mp4"], cwd=directory, check=True, timeout=300)
+                        "-c:a","aac","-aac_pns","0","-b:a","192k","-movflags","+faststart","video.mp4"], cwd=directory, check=True, timeout=300)
         repair_muxed_narration(directory, rate, seconds)
     def inspect():
         check_video(directory/"video.mp4", seconds)

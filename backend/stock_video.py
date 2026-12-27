@@ -80,7 +80,7 @@ def render_stock_video(directory, product, media, lines):
     check_narration_audio(directory / "voice.wav")
     seconds = len(audio) / rate
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", "parts", "-i", "voice.wav",
-                    "-t", str(seconds), "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", "video.mp4"],
+                    "-t", str(seconds), "-c:v", "copy", "-c:a", "aac", "-aac_pns", "0", "-b:a", "192k", "-movflags", "+faststart", "video.mp4"],
                    cwd=directory, check=True, timeout=300)
     repair_muxed_narration(directory, rate, seconds)     # AAC can push loud speech over full scale
     check_video(directory / "video.mp4", seconds)
