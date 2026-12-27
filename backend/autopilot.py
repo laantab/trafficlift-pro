@@ -277,6 +277,9 @@ def update(product, **fields):
                    (*fields.values(), product))
 
 
+WAITING = "Waiting: today's video limit is used up. It resets at midnight UTC, then this video is made."
+
+
 def pause(product, reason):
     update(product, enabled=0, job="", note="Paused: " + reason)
 
@@ -425,6 +428,11 @@ def tick(now=None):
             except HTTPException as busy:
                 if "rendering" in str(busy.detail):
                     continue  # Another video is being made; try again shortly.
+                if busy.status_code == 429:
+                    # The day's video limit is used up. Wait for it to reset; never turn the product off for it.
+                    if plan["note"] != WAITING:
+                        update(product, note=WAITING)
+                    continue
                 raise
             with closing(database()) as db, db:
                 db.execute("INSERT INTO runs VALUES(?,?,?)", (job, product, time.time()))
