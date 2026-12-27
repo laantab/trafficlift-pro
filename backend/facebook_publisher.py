@@ -346,3 +346,36 @@ def start():
 @router.on_event("shutdown")
 def shutdown():
     stop.set()
+
+
+# One-time cleanup, approved by the owner on Dec 26 2026: Reels made Dec 25 and 26 spoke the voice instructions.
+# Only Reels TrafficLift itself published inside this window can be listed or removed here. Remove after use.
+BAD_VOICE = (1798214400, 1798333200)      # Dec 25 8:00 AM to Dec 26 5:00 PM Pacific
+
+
+def bad_voice_reels():
+    with closing(database()) as db:
+        return [dict(r) for r in db.execute(
+            "SELECT identifier,title,description,due,state,video_id FROM reels WHERE source='campaign' AND video_id!='' "
+            "AND state IN ('published','published and tracked') AND due>=? AND due<? ORDER BY due", BAD_VOICE)]
+
+
+@router.get("/bad-voice", dependencies=[Depends(owner)])
+def list_bad_voice():
+    return {"page": (page() or {}).get("name"), "reels": bad_voice_reels()}
+
+
+@router.post("/bad-voice/{video_id}/remove", dependencies=[Depends(owner)])
+def remove_bad_voice(video_id: str):
+    if video_id not in {r["video_id"] for r in bad_voice_reels()}:
+        raise HTTPException(404, "That Reel is not one of the bad-voice videos.")
+    try:
+        done = api("DELETE", video_id)
+    except requests.RequestException as problem:
+        reply = getattr(problem, "response", None)
+        raise HTTPException(502, "Facebook refused: %s" % (reply.text[:300] if reply is not None else "no answer"))
+    if done.get("success") is not True:
+        raise HTTPException(502, "Facebook did not confirm the removal.")
+    with closing(database()) as db, db:
+        db.execute("UPDATE reels SET state='removed' WHERE source='campaign' AND video_id=?", (video_id,))
+    return {"removed": video_id}
