@@ -181,7 +181,7 @@ def queue_campaign(job, product_key, product_name, board="", skip_pinterest=Fals
     with closing(campaign_api.database()) as db:
         saved = db.execute("SELECT data FROM products WHERE id=?", (product_key,)).fetchone()
     if saved:
-        product = json.loads(saved["data"])
+        product = campaign_api.advertised(job, json.loads(saved["data"]))
     elif product_key == "holiday":
         product = campaign_api.HOLIDAY
     lines = [l for l in caption.splitlines() if l.strip()]

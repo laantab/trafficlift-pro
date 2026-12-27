@@ -260,6 +260,17 @@ def counted(product, channel, opening=None):
         return product
 
 
+def advertised(job, saved):
+    """The product a finished video is about: the saved product, or the special edition the video was made for.
+
+    Every network asks here, so the title, words and link of a post always match its video."""
+    try:
+        edition = json.loads((root()/job/"edition.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return saved
+    return {**saved, **edition}
+
+
 def launch(key, job, rotate=False, story=None):
     """Start one campaign render. Autopilot passes rotate to reuse the oldest opening."""
     from backend.campaigns import PRODUCT_HOOKS
@@ -312,13 +323,6 @@ def launch(key, job, rotate=False, story=None):
             folder.mkdir()
             db.execute("INSERT INTO jobs VALUES (?,?,?,?)",(job,key,variant,"rendering"))
             db.commit()
-            product = counted(product, "video", None if story else variant)
-            if not story:
-                from backend import ad_agent
-                # A repeated opening shows the pictures in a new order, so the video is new and
-                # YouTube does not refuse it as a copy of one already posted.
-                images = picture_order(images, ad_agent.times_run(key, variant))
-                ad_agent.record_launch(job, key, variant)
             if not story:
                 lines = plan(product, variant, holiday)
                 if not holiday:
@@ -326,6 +330,19 @@ def launch(key, job, rotate=False, story=None):
                     product, lines = with_next_up(product, lines, earlier_hooks(job) + spoken_next_up(key))
                     if product.get("next_up"):
                         remember_next_up(key, lines[0])
+            edition = product.pop("edition", None)
+            if edition is not None:
+                # The couples edition: its own pictures and its own counted link. The birthday openings' results stay clean.
+                from backend.campaigns import DAY_WE_MET_EDITION, DAY_WE_MET_PICTURES
+                images = picture_order(DAY_WE_MET_PICTURES, edition)
+                (folder/"edition.json").write_text(json.dumps(DAY_WE_MET_EDITION), encoding="utf-8")
+            product = counted(product, "video", None if story else variant if edition is None else edition)
+            if not story and edition is None:
+                from backend import ad_agent
+                # A repeated opening shows the pictures in a new order, so the video is new and
+                # YouTube does not refuse it as a copy of one already posted.
+                images = picture_order(images, ad_agent.times_run(key, variant))
+                ad_agent.record_launch(job, key, variant)
             threading.Thread(target=build,args=(job,product,images,lines,holiday),daemon=True).start()
         except Exception:
             render_lock.release()

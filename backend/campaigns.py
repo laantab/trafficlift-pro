@@ -168,7 +168,7 @@ NEXT_UP = [
 
 
 # The Day We Met, the newspaper's couples edition, from January 2 to Valentine's Day 2027. Each runs once,
-# and the two middle lines change with the opening so the whole video is about the couple.
+# and the name, words, pictures and link all change with the opening, so the whole video is about the couple.
 VALENTINE = (datetime.date(2027, 1, 2), datetime.date(2027, 2, 14))
 DAY_WE_MET = [
     ("Do you remember what was in the news the day you met?", "The Day You Met"),
@@ -182,6 +182,19 @@ DAY_WE_MET = [
 DAY_WE_MET_LINES = ("The Day We Met edition is a vintage-style newspaper about your date.",
                     "Add your own photo to the front page and print it at home.")
 DAY_WE_MET_FOLLOW = "Follow for gifts with a story behind them."
+# What the posts say and link to for these videos. The page opens on the couples sample, with a free preview.
+DAY_WE_MET_EDITION = {
+    "name": "The Day We Met", "destination": "https://laantab.github.io/day-I-was-born-newspaper/?occasion=met",
+    "feature": "Type two names and the date you met, and see your love story as a vintage front page",
+    "prompt": "", "offer": "", "affiliate": False,
+}
+DAY_WE_MET_PICTURES = [ASSETS / name for name in ("met-headline.jpg", "met-page.jpg", "met-story.jpg", "met-headline.jpg")]
+
+
+def pacific_today():
+    """The owner's date. The server's own clock is on UTC, a day ahead by late afternoon."""
+    from zoneinfo import ZoneInfo
+    return datetime.datetime.now(ZoneInfo("America/Los_Angeles")).date()
 
 
 SITE = "keepitrealnow.com"
@@ -209,7 +222,7 @@ def next_up(product, used_hooks):
 
 def day_we_met(product, used_hooks, today=None):
     """The next unused The Day We Met (hook, cover) while it is in season, or None."""
-    today = today or datetime.date.today()
+    today = today or pacific_today()
     if "day i was born" not in str(product.get("name", "")).casefold() or not VALENTINE[0] <= today <= VALENTINE[1]:
         return None
     used = {str(h).strip().casefold() for h in used_hooks}
@@ -220,8 +233,9 @@ def with_next_up(product, lines, used_hooks, today=None):
     """Swap in this product's next-up opening and add its follow line to the closing. Returns (product, lines)."""
     couple = day_we_met(product, used_hooks, today)
     if couple:
-        lines = [couple[0], *DAY_WE_MET_LINES, lines[-1].rstrip() + " " + DAY_WE_MET_FOLLOW]
-        return {**product, "cover_text": couple[1], "next_up": True, "follow_line": DAY_WE_MET_FOLLOW}, lines
+        ending = f"To get {DAY_WE_MET_EDITION['name']}, tap my name, then the link on my page."
+        lines = [couple[0], *DAY_WE_MET_LINES, ending + " " + DAY_WE_MET_FOLLOW]
+        return {**product, **DAY_WE_MET_EDITION, "edition": DAY_WE_MET.index(couple), "cover_text": couple[1], "next_up": True, "follow_line": DAY_WE_MET_FOLLOW}, lines
     chosen = next_up(product, used_hooks)
     if not chosen:
         return product, lines

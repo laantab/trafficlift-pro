@@ -472,7 +472,7 @@ def queue_campaign_short(job, payload):
     if row['product'] == 'holiday':
         details = campaign_api.HOLIDAY
     elif saved:
-        details = json.loads(saved['data'])
+        details = campaign_api.advertised(job.hex, json.loads(saved['data']))
     else:
         raise HTTPException(409, 'The saved product for this campaign was removed.')
     short = json.loads((folder / 'shorts.json').read_text(encoding='utf-8'))

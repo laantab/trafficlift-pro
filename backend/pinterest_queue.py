@@ -194,6 +194,7 @@ def schedule(campaign: uuid.UUID, selection: Schedule):
             raise HTTPException(409, "Campaign is unavailable.")
         product = campaign_api.HOLIDAY if job[0]=="holiday" else json.loads(db.execute(
             "SELECT data FROM products WHERE id=?", (job[0],)).fetchone()[0])
+        product = campaign_api.advertised(key, product)
     with zipfile.ZipFile(folder/"campaign.zip") as archive:
         description = archive.read("facebook-reels.txt").decode().rsplit("\n",1)[0]
     with closing(database()) as db, db:

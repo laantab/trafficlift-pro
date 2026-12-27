@@ -63,6 +63,11 @@ def product_names():
     return names
 
 
+def video_name(plan):
+    """What to call the plan's finished video: its product, or the special edition it was made for."""
+    return campaign_api.advertised(plan["job"], {"name": product_names().get(plan["product"], "Video")})["name"]
+
+
 class Plan(BaseModel):
     product: str = Field(min_length=1, max_length=40)
     board: str = Field(default="", pattern=r"^[0-9]{0,30}$")
@@ -382,15 +387,14 @@ def tick(now=None):
                 if plan["facebook"]:
                     with zipfile.ZipFile(campaign_api.root() / plan["job"] / "campaign.zip") as archive:
                         caption = archive.read("facebook-reels.txt").decode()
-                    names = product_names()
-                    facebook_publisher.queue("campaign", plan["job"], names.get(plan["product"], "Video"),
+                    facebook_publisher.queue("campaign", plan["job"], video_name(plan),
                                              caption, campaign_api.root() / plan["job"] / "video.mp4",
                                              when=time.time() + 60)
                     sent.append("Facebook")
                 if plan["instagram"]:
                     with zipfile.ZipFile(campaign_api.root() / plan["job"] / "campaign.zip") as archive:
                         caption = archive.read("instagram-reels.txt").decode()
-                    instagram_publisher.queue("campaign", plan["job"], product_names().get(plan["product"], "Video"),
+                    instagram_publisher.queue("campaign", plan["job"], video_name(plan),
                                               caption, campaign_api.root() / plan["job"] / "video.mp4",
                                               when=time.time() + 60)
                     sent.append("Instagram")
@@ -399,7 +403,7 @@ def tick(now=None):
                     if buffer_publisher.key():
                         # Pinterest and X through Buffer. Skip Buffer's Pinterest when Pinterest is posted directly.
                         sent += [name for name in buffer_publisher.queue_campaign(
-                            plan["job"], plan["product"], product_names().get(plan["product"], "Video"),
+                            plan["job"], plan["product"], video_name(plan),
                             board=plan["board"], skip_pinterest=bool(plan["pinterest"]),
                             when=time.time() + 60) if name not in sent]
                 except Exception:
