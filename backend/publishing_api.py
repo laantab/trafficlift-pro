@@ -315,6 +315,8 @@ def preview(identifier: str, request: Request):
     media = store.get('media', identifier)
     if not media:
         raise HTTPException(404, 'Video not found.')
+    if not (storage() / 'publishing' / 'media' / (media['media_hash'] + '.mp4')).is_file():
+        raise HTTPException(404, 'This video is in your Google Drive, in the TrafficLift Videos folder.')
     return FileResponse(storage() / 'publishing' / 'media' / (media['media_hash'] + '.mp4'),
                         media_type='video/mp4', headers={'Cache-Control': 'private, no-store'})
 

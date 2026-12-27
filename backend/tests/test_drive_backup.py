@@ -1,12 +1,14 @@
 """Finished videos are copied to Google Drive once, with captions. No network."""
 import json
+import os
 import time
 import zipfile
+from contextlib import closing
 
 import pytest
 from cryptography.fernet import Fernet
 
-from backend import campaign_api, drive_backup as drive, publishing_store as store
+from backend import campaign_api, drive_backup as drive, growth_api, publishing_store as store
 
 
 class Reply:
@@ -69,14 +71,29 @@ def test_ready_video_and_captions_are_saved_once(site, monkeypatch):
     assert not [c for c in calls if c[1] == drive.UPLOAD]  # Nothing is uploaded twice.
 
 
-def test_videos_made_before_connecting_are_left_alone(site, monkeypatch):
+def test_older_videos_are_copied_too(site, monkeypatch):
     calls = []
     monkeypatch.setattr(drive.youtube, "call", fake_google(calls))
-    current = store.get("drive", "owner")
-    current["connected_at"] = time.time() + drive.BACKFILL + 60
-    store.put("drive", "owner", current)
+    os.utime(campaign_api.root() / "job1" / "video.mp4", (1, 1))
     drive.tick()
-    assert not calls
+    assert [c for c in calls if c[1] == drive.UPLOAD]
+
+
+def test_tip_videos_are_copied_and_the_same_bytes_only_once(site, monkeypatch):
+    calls = []
+    monkeypatch.setattr(drive.youtube, "call", fake_google(calls))
+    with closing(growth_api.database()) as db, db:
+        db.execute("INSERT INTO videos VALUES('tip1',1,'ready','[]','')")
+        db.execute("INSERT INTO videos VALUES('tip2',NULL,'ready','[]','')")
+    for tip, data in (("tip1", b"video"), ("tip2", b"other")):        # tip1 has the same bytes as job1
+        (growth_api.root() / tip).mkdir()
+        (growth_api.root() / tip / "video.mp4").write_bytes(data)
+    drive.tick()
+    assert len([c for c in calls if c[1] == drive.UPLOAD and c[2]["name"].endswith(".mp4")]) == 2
+    with closing(drive.database()) as db:
+        rows = {r["identifier"]: r for r in db.execute("SELECT * FROM copies")}
+    assert {r["state"] for r in rows.values()} == {"saved"} and set(rows) == {"job1", "tip1", "tip2"}
+    assert rows["job1"]["file_id"] == rows["tip1"]["file_id"] != rows["tip2"]["file_id"]
 
 
 def test_no_access_to_chosen_parent_falls_back_to_my_drive(site, monkeypatch):

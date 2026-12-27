@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Optional
 
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, RedirectResponse
 from pydantic import BaseModel, Field
 
 from backend import growth_plan as growth
@@ -496,10 +496,14 @@ def status(job: uuid.UUID, request: Request):
         row = db.execute("SELECT day,status,lines FROM videos WHERE id=?", (job.hex,)).fetchone()
     if not row:
         raise HTTPException(404, "Video was not found.")
-    state = row["status"]
+    from backend.drive_offload import drive_link
+    state, link = row["status"], ""
     if state == "ready" and not verified(root() / job.hex, "video"):
-        state = "held"
+        link = drive_link(root() / job.hex)
+        state = "in drive" if link else "held"
     result = {"status": state, "day": row["day"], "lines": json.loads(row["lines"])}
+    if link:
+        result["drive"] = link
     folder = root() / job.hex
     if (folder / "credits.json").is_file():
         result["credits"] = json.loads((folder / "credits.json").read_text(encoding="utf-8"))
@@ -511,6 +515,8 @@ def status(job: uuid.UUID, request: Request):
 @router.get("/api/v1/growth/videos/{job}/video")
 def download(job: uuid.UUID, request: Request, save: int = 0):
     state = status(job, request)
+    if state["status"] == "in drive":
+        return RedirectResponse(state["drive"], status_code=303)
     if state["status"] != "ready":
         raise HTTPException(409, "This video is not ready. Make it again.")
     name = None

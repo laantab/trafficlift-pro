@@ -46,7 +46,6 @@ FOLDER_NAME = "TrafficLift Videos"
 FOLDER_TYPE = "application/vnd.google-apps.folder"
 COOKIE = "trafficlift_youtube_oauth"  # Same callback address as YouTube, so the same cookie path.
 MAX_TRIES = 3
-BACKFILL = 24 * 3600  # Videos finished in the day before connecting are copied too.
 
 
 def configured():
@@ -67,6 +66,8 @@ def database():
         source TEXT, identifier TEXT, name TEXT, state TEXT, tries INTEGER DEFAULT 0,
         file_id TEXT DEFAULT '', problem TEXT DEFAULT '', at REAL,
         PRIMARY KEY(source, identifier))""")
+    # The same bytes are kept in more than one place here; Drive needs them once.
+    db.execute("CREATE TABLE IF NOT EXISTS files(sha TEXT PRIMARY KEY, file_id TEXT NOT NULL)")
     return db
 
 
@@ -285,7 +286,7 @@ def captions(archive_path):
         return ""
 
 
-def finished_videos(since):
+def finished_videos(since=0):
     """Every finished video made after `since`: (source, id, title, video path, captions text)."""
     found = []
     from backend import campaign_api
@@ -303,6 +304,21 @@ def finished_videos(since):
         if video.is_file() and video.stat().st_mtime >= since:
             found.append(("campaign", job["id"], names.get(job["product"]) or job["product"], video,
                           lambda j=job["id"]: captions(campaign_api.root() / j / "campaign.zip")))
+    # Tip videos and one-off stock videos.
+    from backend import growth_api, growth_plan
+    try:
+        with closing(growth_api.database()) as db:
+            tips = [dict(r) for r in db.execute("SELECT id, day FROM videos WHERE status='ready'")]
+    except sqlite3.Error:
+        tips = []
+    for tip in tips:
+        video = growth_api.root() / tip["id"] / "video.mp4"
+        if video.is_file() and video.stat().st_mtime >= since:
+            try:
+                title = growth_plan.entry(tip["day"])["topic"] if tip["day"] is not None else "Tip video"
+            except Exception:
+                title = "Tip video"
+            found.append(("growth", tip["id"], title, video, lambda: ""))
     # Videos the owner uploaded himself (Launch Studio "use my own video"), such as book videos.
     media = storage() / "publishing" / "media"
     try:
@@ -334,15 +350,21 @@ def tick():
         return
     with closing(database()) as db:
         done = {(r["source"], r["identifier"]): dict(r) for r in db.execute("SELECT * FROM copies")}
-    for source, identifier, title, video, text in finished_videos(connection["connected_at"] - BACKFILL):
+    for source, identifier, title, video, text in finished_videos():
         known = done.get((source, identifier))
         if known and (known["state"] == "saved" or known["tries"] >= MAX_TRIES):
             continue
         day = time.strftime("%Y-%m-%d", time.localtime(video.stat().st_mtime))
         name = "%s - %s - %s" % (day, safe_name(title), identifier[:6])
         try:
+            with video.open("rb") as stream:
+                sha = hashlib.file_digest(stream, "sha256").hexdigest()
+            with closing(database()) as db:
+                twin = db.execute("SELECT file_id FROM files WHERE sha=?", (sha,)).fetchone()
             parent = folder(connection)
-            file_id = upload(connection, parent, name + ".mp4", path=video)
+            file_id = twin[0] if twin else upload(connection, parent, name + ".mp4", path=video)
+            with closing(database()) as db, db:
+                db.execute("INSERT OR IGNORE INTO files VALUES(?,?)", (sha, file_id))
             words = text()
             if words:
                 upload(connection, parent, name + " captions.txt", text=words)
@@ -371,6 +393,8 @@ def run():
             tick()
         except Exception:
             log.exception("Drive copy round failed")
+        from backend import drive_offload
+        drive_offload.safely()
 
 
 @router.on_event("startup")

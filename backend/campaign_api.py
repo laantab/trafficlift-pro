@@ -10,7 +10,7 @@ import uuid
 from pathlib import Path
 from typing import Literal
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import FileResponse, PlainTextResponse
+from fastapi.responses import FileResponse, PlainTextResponse, RedirectResponse
 from pydantic import BaseModel, Field, HttpUrl
 from backend import photo_video_api as studio
 from backend.campaign_editor import EditorialHold, verified
@@ -370,6 +370,9 @@ def status(job: uuid.UUID, request: Request):
 def download(job: uuid.UUID, asset: Literal["video","kit"], request: Request):
     if status(job,request)["status"] != "ready":
         raise HTTPException(409,"The campaign is still awaiting a successful render.")
+    from backend.drive_offload import drive_link
+    if drive_link(root()/job.hex) and not (root()/job.hex/"video.mp4").is_file():
+        return RedirectResponse(drive_link(root()/job.hex), status_code=303)
     if not verified(root()/job.hex, asset):
         raise HTTPException(409,"This export needs a fresh editorial review. Create a new campaign.")
     name = "video.mp4" if asset=="video" else "campaign.zip"

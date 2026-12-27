@@ -252,6 +252,7 @@ async function watch(id,quiet){
   if(job.status==='ready'){el('spoken').replaceChildren(...job.lines.map(l=>text('li',l)));
    const credits=job.credits||[];el('creditsNote').hidden=!credits.length;
    el('credits').replaceChildren(...credits.map(c=>text('li','Scene '+c.scene+': '+c.kind+' from '+c.source+(c.creator?' by '+c.creator:''))));break}
+  if(job.status==='in drive'){const a=text('a','Watch it there');a.href=job.drive;a.target='_blank';a.rel='noopener';note.replaceChildren('This video is posted and saved in your Google Drive. ',a);return}
   if(job.status!=='rendering'){if(!quiet)note.textContent=job.problem?job.problem+' Try the day again later, or use your own photos.':(stockJob===id?'The video did not pass its checks. Try again.':'The video did not pass its checks. Try again with clear, well-lit photos.');return}
   note.textContent=stockJob===id?'Finding footage, adding narration and captions, then checking it. One to three minutes…':'Adding narration and captions, then checking every frame. About a minute…';
   await new Promise(r=>setTimeout(r,2500))}

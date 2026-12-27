@@ -285,7 +285,18 @@ def clear_old_videos():
     """Free space by removing Autopilot videos that finished posting a week ago."""
     with closing(database()) as db:
         old = [r["job"] for r in db.execute("SELECT job FROM runs WHERE made<?", (time.time()-KEEP_DAYS*86400,))]
+    from backend import drive_backup
+    from backend import publishing_store as store
+    try:
+        connected = bool(store.get("drive", "owner"))
+    except HTTPException:
+        connected = False
     for job in old:
+        if connected and (campaign_api.root()/job/"video.mp4").is_file():
+            with closing(drive_backup.database()) as db:
+                if not db.execute("SELECT 1 FROM copies WHERE source='campaign' AND identifier=? AND state='saved'",
+                                  (job,)).fetchone():
+                    continue        # never the only copy: wait until Google Drive has it
         with closing(pinterest_queue.database()) as db:
             waiting = db.execute("SELECT 1 FROM pins WHERE campaign=? AND state NOT IN ('published and tracked','failed')",
                                  (job,)).fetchone()
