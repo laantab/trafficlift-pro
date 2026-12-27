@@ -111,9 +111,10 @@ def speech(lines: list[str], voice: str | None = None):
         clips = []
         for line in lines:
             found = None
+            # Send only the script line. The 3.8 voices read any "say it warmly:" instruction out loud.
             while names and not found:  # a model that refuses is dropped for the rest of the lines
                 found = _ask(names[0], {
-                "contents": [{"parts": [{"text": "Say in a warm, upbeat, friendly voice: " + line}]}],
+                "contents": [{"parts": [{"text": line}]}],
                 "generationConfig": {"responseModalities": ["AUDIO"], "speechConfig": {
                     "voiceConfig": {"prebuiltVoiceConfig": {"voiceName": voice}}}}}, 60)
                 if not found:

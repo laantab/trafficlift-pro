@@ -138,3 +138,14 @@ def test_preview_is_owner_only_and_saves_nothing(monkeypatch, tmp_path):
     reply = client.get("/api/v1/pinterest-agent/preview.jpg", headers={"x-owner": "yes"})
     assert reply.status_code == 200 and reply.headers["x-gemini-background"] == "yes"
     assert len(calls) == 1      # one Gemini picture per preview, no second charge
+
+
+def test_only_the_script_line_is_sent_to_the_voice(monkeypatch):
+    import numpy as np
+    monkeypatch.setenv("GEMINI_API_KEY", "k")
+    monkeypatch.delenv("GEMINI_MEDIA", raising=False)
+    sent = []
+    monkeypatch.setattr(gemini_media, "_ask", lambda model, body, timeout: (
+        sent.append(body["contents"][0]["parts"][0]["text"]), ((np.ones(24000) * 8000).astype("<i2").tobytes(), ""))[1])
+    assert gemini_media.speech(["Watch this.", "Follow along."])
+    assert sent == ["Watch this.", "Follow along."]
