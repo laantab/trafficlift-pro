@@ -18,7 +18,7 @@ def site(tmp_path, monkeypatch):
         scoreboard.tables(db)
         db.execute("INSERT INTO settings VALUES ('start','2026-11-26')")
         db.execute("INSERT INTO assignments VALUES ('2026-12-25',21,'before')")
-        for day in range(31, 43):       # the product tips have all gone out
+        for day in [*range(31, 43), *growth.ready_tips.DAYS]:       # the product and added tips have all gone out
             db.execute("INSERT INTO shorts VALUES (?,?,?)", (day, "v%d" % day, "2026-12-20"))
     return tmp_path
 

@@ -160,7 +160,8 @@ def overview(db):
         # Days with a stock-footage script show that script: nobody films the item.
         stock = growth.stock_entry(item["day"])
         item = {key: value for key, value in (stock or item).items() if key != "searches"}
-        checks = growth.review(item)
+        # A finished video the owner added is already approved, so there is no script left to check.
+        checks = [] if item["day"] in growth.ready_tips.JOBS else growth.review(item)
         plan.append({**item, "checks": checks, "ready": all(c["ok"] for c in checks), "stock": bool(stock),
                      "posted": item["day"] in logged, "video": made.get(item["day"])})
     return {"account": growth.ACCOUNT, "stock_ready": stock_media.configured(), "handle": growth.HANDLE, "profile": growth.PROFILE,
@@ -295,11 +296,35 @@ def build_stock(job, product, queries, lines):
         finally:
             render_lock.release()
         if status == "ready" and day and day["day"] is not None:      # one-off videos never post by themselves
-            from backend import buffer_publisher, growth_facebook, growth_instagram, growth_youtube
-            growth_youtube.after_video(day["day"], job)
-            buffer_publisher.after_tip(day["day"], job)
-            growth_facebook.after_video(day["day"], job)
-            growth_instagram.after_video(day["day"], job)
+            hand_off(day["day"], job)
+
+
+def hand_off(day, job):
+    """Give a finished tip video to every network that is switched on. Each one takes it only once."""
+    from backend import buffer_publisher, growth_facebook, growth_instagram, growth_youtube
+    growth_youtube.after_video(day, job)
+    buffer_publisher.after_tip(day, job)
+    growth_facebook.after_video(day, job)
+    growth_instagram.after_video(day, job)
+
+
+def send_finished(day):
+    """Send the finished video of a tip that already has one. True when there is nothing to render."""
+    from backend import scoreboard
+    from backend.campaign_editor import verified
+    job = growth.ready_tips.JOBS.get(day)
+    if not job:
+        return False
+    with closing(database()) as db, db:
+        if day in scoreboard.posted_days(db):
+            return True
+        row = db.execute("SELECT status FROM videos WHERE id=?", (job,)).fetchone()
+        if not row or row["status"] != "ready" or not verified(root() / job, "video"):
+            log.warning("The finished video for tip %s is missing, so nothing was sent", day)
+            return True
+        db.execute("UPDATE videos SET day=? WHERE id=?", (day, job))
+    hand_off(day, job)
+    return True
 
 
 def start_stock(day, job, lines=None):
@@ -414,7 +439,7 @@ def make_todays_video():
         tried = db.execute("SELECT 1 FROM videos WHERE day=? AND made>=?",
                            (day, today().isoformat())).fetchone() or \
             db.execute("SELECT 1 FROM videos WHERE day=? AND status='ready'", (day,)).fetchone()
-    if tried or not growth.stock_entry(day):
+    if send_finished(day) or tried or not growth.stock_entry(day):
         return
     try:
         start_stock(day, uuid.uuid4().hex)
@@ -439,6 +464,8 @@ def make_second_video(now=None):
         if day is None:
             return
         tries = [row[0] for row in db.execute("SELECT status FROM videos WHERE day=?", (day,))]
+    if send_finished(day):
+        return
     if len(tries) >= 2 or any(status in ("ready", "rendering", "held") for status in tries):
         return
     try:

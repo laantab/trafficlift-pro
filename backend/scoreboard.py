@@ -79,15 +79,17 @@ def ranked(db, taken=()):
     dropped = {row[0][5:] for row in db.execute("SELECT key FROM proposals WHERE answer='yes' AND key LIKE 'drop-%'")}
     rows = []
     first = {day: place for place, day in enumerate(growth.FIRST)}
-    for item in growth.plan() + growth.product_tips() + growth.kitchen_tips():
+    for item in growth.plan() + growth.product_tips() + growth.kitchen_tips() + growth.finished_tips():
         day = item["day"]
         if day in used or day not in growth._STOCK or item["category"] in dropped:
             continue
-        if (day in growth.PRODUCT_OF or day in growth.kitchen_push.DAYS) and day not in first:
+        if (day in growth.PRODUCT_OF or day in growth.kitchen_push.DAYS or day in growth.ready_tips.DAYS) and day not in first:
             continue        # a product or kitchen push tip is only made while it is on the list of tips to make first
         count, average = results.get(item["category"], (0, overall))
         name = growth.CATEGORIES[item["category"]]
-        if day in growth.kitchen_push.DAYS:
+        if day in growth.ready_tips.DAYS:
+            reason = "A finished video you asked to put in the rotation. These go out first."
+        elif day in growth.kitchen_push.DAYS:
             reason = "Part of the two-week kitchen push. These go out first, two a day."
         elif day in first:
             reason = "A tip that leads to %s, one of your own products. These go out first." % item["product"]
@@ -135,13 +137,13 @@ def pick(db, calendar_day, date):
 
 
 def second_pick(db, date):
-    """The day's second kitchen tip during the two-week push, or None when there is none left."""
+    """The day's second tip during the two-week push, or None when there is none left."""
     tables(db)
     slot = date + " second"
     row = db.execute("SELECT day FROM assignments WHERE date=?", (slot,)).fetchone()
     if row:
         return row[0]
-    chosen = next((row for row in ranked(db) if row["day"] in growth.kitchen_push.DAYS), None)
+    chosen = next((row for row in ranked(db) if row["day"] in growth.ready_tips.DAYS + growth.kitchen_push.DAYS), None)
     if not chosen:
         return None
     db.execute("INSERT INTO assignments VALUES (?,?,?)", (slot, chosen["day"], chosen["reason"]))

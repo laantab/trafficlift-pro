@@ -191,7 +191,7 @@ def test_stock_scripts_pass_every_check_and_make_no_personal_claims():
     import re
     from backend import campaign_editor, campaigns
     assert sorted(set(range(1, 31)) - set(growth._STOCK)) == [5, 14, 24]      # the owner's own books
-    for day in growth._STOCK:
+    for day in set(growth._STOCK) - set(growth.ready_tips.DAYS):      # finished videos are not rendered from a script
         item = growth.stock_entry(day)
         lines = [scene["say"] for scene in item["scenes"]]
         assert growth.ready(item), (day, [c for c in growth.review(item) if not c["ok"]])
@@ -329,7 +329,7 @@ def test_plan_day_follows_the_owners_clock_not_the_servers(monkeypatch):
 
 
 def test_every_day_carries_an_amazon_link_with_the_disclosure():
-    assert sorted(growth.LINKS) == list(range(1, 31)) + list(growth.kitchen_push.DAYS)
+    assert sorted(growth.LINKS) == list(range(1, 31)) + list(growth.kitchen_push.DAYS) + list(growth.ready_tips.LINKS)
     for day, link in growth.LINKS.items():
         assert link.startswith(("https://www.amazon.com/dp/", "https://link.amazon/")), (day, link)
         assert "tag=keepitreal039-20" in link or link.startswith("https://link.amazon/")

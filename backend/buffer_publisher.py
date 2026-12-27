@@ -227,30 +227,36 @@ def tip_share_time(now=None):
 
 
 def after_tip(day, job, now=None):
-    """Share a finished kitchen push tip on TikTok and Pinterest, once each. Never raises.
+    """Share a finished kitchen push tip, or one the owner added himself, on TikTok and Pinterest, once each. Never raises.
 
     X is left out: these carry an Amazon link, and X is not on the owner's Amazon site list."""
     try:
         from backend import growth_api, growth_plan, kitchen_push
-        if day not in kitchen_push.DAYS or not key():
+        added = day in growth_plan.ready_tips.DAYS
+        if not (added or day in kitchen_push.DAYS) or not key():
             return []
         item, video = growth_plan.stock_entry(day), growth_api.root() / job / "video.mp4"
-        note = growth_plan.DISCLOSURE
+        if day in growth_plan.PRODUCT_OF:
+            tip_link, amazon = growth_plan.product_link(day)
+        else:
+            tip_link, amazon = growth_plan.LINKS.get(day, growth_plan.SHOP_URL), day in growth_plan.LINKS
+        note = growth_plan.DISCLOSURE + "\n\n" if amazon else ""
+        ending = "" if added else kitchen_push.END_LINE + "\n\n"       # an added tip keeps its own caption
         due, sent = tip_share_time(now), []
         found = [c for c in channels()[1] if c["service"] in ("tiktok", "pinterest")]
         with closing(database()) as db, db:
             for channel in found:
                 if channel["service"] == "pinterest":
                     boards = ((channel.get("metadata") or {}).get("boards")) or []
-                    board = next((b["serviceId"] for b in boards if "kitchen" in b["name"].lower()), "")
+                    words = ("parent", "family", "kids", "book") if item["category"] == "family" else ("kitchen",)
+                    board = next((b["serviceId"] for word in words for b in boards if word in b["name"].lower()), "")
                     if not board:
                         continue
-                    link = growth_plan.LINKS[day]
-                    text = (item["caption"] + "\n\n" + note + "\n\n" + " ".join(item["hashtags"]))[:PIN_TEXT]
+                    link = tip_link
+                    text = (item["caption"] + "\n\n" + note + " ".join(item["hashtags"]))[:PIN_TEXT]
                 else:
                     board, link = "", ""
-                    text = tiktok_caption(item["caption"] + "\n\n" + growth_plan.kitchen_push.END_LINE + "\n\n" + note
-                                          + "\n\n" + " ".join(item["hashtags"]))
+                    text = tiktok_caption(item["caption"] + "\n\n" + ending + note + " ".join(item["hashtags"]))
                 if db.execute("""INSERT OR IGNORE INTO posts(source,identifier,channel,service,due,state,title,text,video_path,board,url)
                                  VALUES('growth',?,?,?,?,'scheduled',?,?,?,?,?)""",
                               (job, channel["id"], channel["service"], due, item["topic"][:PIN_TITLE], text,
