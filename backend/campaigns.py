@@ -178,9 +178,59 @@ DAY_WE_MET = [
     ("You still need a Valentine's gift. Why not print the day you met?", "Print It"),
     ("Your love story deserves a front page.", "Front Page Love"),
     ("Could you name one headline from the day you met?", "One Headline"),
+    # Added Dec 26 2026, so there is one for every day to February 14. They run in this order; the
+    # last six are for people who left it late.
+    ("You buy roses every year. Can they name one from last year?", "Skip The Roses"),
+    ("How many days since you two met? This front page counts them for you.", "Count The Days"),
+    ("Can your partner name the exact date you met? Ask before you watch this.", "Ask Them"),
+    ("What was the moon doing the night you met? You can find out.", "That Night's Moon"),
+    ("Who was president the day you met? It's printed right on this gift.", "Who Was President?"),
+    ("What did a stamp cost the day you met? Your front page knows.", "The Price Then"),
+    ("You remember the day you met. Do you know what day of the week it was?", "Which Day?"),
+    ("Don't buy another teddy bear before you see this front page.", "No More Teddy Bears"),
+    ("Your two names. One big headline. The day you met.", "Your Names In Print"),
+    ("What would the headline say about the day you two met?", "Your Headline"),
+    ("You have a photo of you two. Why not put it on the front page?", "Use That Photo"),
+    ("Hard to shop for your husband? Start with the day you met.", "For Your Husband"),
+    ("Your wife has enough candles. Give her the day you met.", "For Your Wife"),
+    ("No idea what to get your boyfriend? Start with the day you met.", "For Your Boyfriend"),
+    ("What do you get a girlfriend who says she wants nothing? Try this.", "She Said Nothing"),
+    ("Married for years? When did you last talk about the day you met?", "Married For Years?"),
+    ("Do your kids know the day you two met? Hang it on the wall.", "Show The Kids"),
+    ("Your parents have a love story too. Give them the day they met.", "For Mom And Dad"),
+    ("Grandma and Grandpa met on one ordinary day. Put it on a front page.", "How They Met"),
+    ("You met online? That day still deserves a front page.", "Met Online?"),
+    ("Is your partner bad at remembering dates? Frame this one.", "They'll Remember"),
+    ("You only met for the first time once. Why is that day not on your wall?", "On The Wall"),
+    ("What if your Valentine's card was a whole newspaper?", "Not A Card"),
+    ("Your Valentine's card will end up in a drawer. This one goes in a frame.", "Frame It"),
+    ("Store-bought cards don't have your names on the front page. This does.", "With Your Names"),
+    ("Before you book a fancy dinner, look at this Valentine's gift.", "Before Dinner"),
+    ("Long distance this Valentine's Day? Send them the day you met.", "Long Distance?"),
+    ("You will never find this Valentine's gift in a store. It needs your date.", "Not In Stores"),
+    ("Stuck on what to write in a Valentine's card? Put it on the front page.", "What To Write"),
+    ("First Valentine's Day together? Don't guess. Use the day you met.", "Your First One"),
+    ("When is your 10,000th day together? This front page tells you.", "Day 10,000"),
+    ("Still no Valentine's gift? You only need a date and a printer.", "Still Nothing?"),
+    ("Too late to ship a Valentine's gift? Print this one at home.", "Too Late To Ship?"),
+    ("Did you forget Valentine's Day was coming? You can fix it tonight.", "Fix It Tonight"),
+    ("Is the flower shop sold out? Print the day you met instead.", "Sold Out?"),
+    ("You have no gift and no time. Make this one at your kitchen table.", "No Time?"),
+    ("Running out of time? You can print this Valentine's gift tonight.", "Tonight"),
 ]
-DAY_WE_MET_LINES = ("The Day We Met edition is a vintage-style newspaper about your date.",
-                    "Add your own photo to the front page and print it at home.")
+# The two middle lines take turns, so a run of videos does not say the same thing every day.
+DAY_WE_MET_LINES = [
+    ("The Day We Met edition is a vintage-style newspaper about your date.",
+     "Add your own photo to the front page and print it at home."),
+    ("The Day We Met puts your two names in a big newspaper headline.",
+     "Add the date, the place and your own photo, then print it."),
+    ("The Day We Met shows the president, the moon and the price of a stamp that day.",
+     "Add a photo of the two of you and print it at home."),
+    ("Type two names and the date into The Day We Met.",
+     "You can see the whole front page free before you buy it."),
+    ("The Day We Met has your date, your names and your story in numbers.",
+     "Write your own message to them, then print it and frame it."),
+]
 DAY_WE_MET_FOLLOW = "Follow for gifts with a story behind them."
 # What the posts say and link to for these videos. The page opens on the couples sample, with a free preview.
 DAY_WE_MET_EDITION = {
@@ -234,8 +284,9 @@ def with_next_up(product, lines, used_hooks, today=None):
     couple = day_we_met(product, used_hooks, today)
     if couple:
         ending = f"To get {DAY_WE_MET_EDITION['name']}, tap my name, then the link on my page."
-        lines = [couple[0], *DAY_WE_MET_LINES, ending + " " + DAY_WE_MET_FOLLOW]
-        return {**product, **DAY_WE_MET_EDITION, "edition": DAY_WE_MET.index(couple), "cover_text": couple[1], "next_up": True, "follow_line": DAY_WE_MET_FOLLOW}, lines
+        turn = DAY_WE_MET.index(couple)
+        lines = [couple[0], *DAY_WE_MET_LINES[turn % len(DAY_WE_MET_LINES)], ending + " " + DAY_WE_MET_FOLLOW]
+        return {**product, **DAY_WE_MET_EDITION, "edition": turn, "cover_text": couple[1], "next_up": True, "follow_line": DAY_WE_MET_FOLLOW}, lines
     chosen = next_up(product, used_hooks)
     if not chosen:
         return product, lines

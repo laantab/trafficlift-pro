@@ -84,10 +84,12 @@ def test_couples_videos_run_only_from_jan_2_to_feb_14_and_are_never_about_birthd
 def test_every_couples_opening_runs_once_then_birthday_videos_return(site, monkeypatch):
     on(monkeypatch, 2027, 1, 10)
     videos = [make(site) for _ in range(len(campaigns.DAY_WE_MET) + 1)]
-    assert [v[1]["name"] for v in videos] == ["The Day We Met"] * 7 + [PAPER["name"]]
-    assert len({v[3][0] for v in videos}) == 8 and len({v[1]["destination"] for v in videos}) == 8
+    assert [v[1]["name"] for v in videos] == ["The Day We Met"] * 44 + [PAPER["name"]]
+    assert len({v[3][0] for v in videos}) == 45 and len({v[1]["destination"] for v in videos}) == 45
     for job, product, _, lines in videos:
         package(job, product, lines)
+    middles = [tuple(v[3][1:3]) for v in videos[:-1]]
+    assert all(a != b for a, b in zip(middles, middles[1:]))       # never the same middle two days running
     from backend import ad_agent
     with closing(ad_agent.database()) as db:      # the birthday openings are not charged for couples videos
         assert db.execute("SELECT COUNT(*) FROM agent_launches").fetchone()[0] == 1
@@ -150,3 +152,11 @@ def test_a_couples_video_really_renders_and_passes_the_editor(site, monkeypatch)
     job, product, images, lines = make(site)
     campaigns.render_campaign(campaign_api.root() / job, product, images, lines)
     assert campaign_editor.verified(campaign_api.root() / job, "video") and campaign_editor.verified(campaign_api.root() / job, "kit")
+
+
+def test_there_is_one_couples_opening_for_every_day_to_valentines():
+    assert len(campaigns.DAY_WE_MET) == (campaigns.VALENTINE[1] - campaigns.VALENTINE[0]).days + 1 == 44
+    assert len({cover for _, cover in campaigns.DAY_WE_MET}) == 44
+    for hook, cover in campaigns.DAY_WE_MET:
+        assert len(hook.split()) <= 16 and len(cover) <= 20, hook
+        assert len(hook + " | The Day We Met") <= 100, hook        # the opening stays in the title
