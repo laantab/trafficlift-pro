@@ -158,8 +158,8 @@ def tick(now=None):
     for source, identifier, video, folder in candidates(now):
         key = (source, identifier)
         file_id = saved.get(key)
-        if not file_id or now - _checked.get(key, 0) < RECHECK:
-            continue
+        if not file_id or now - _checked.get(key, 0) < RECHECK or not video.is_file():
+            continue                    # two records can share one file: it may be gone already
         _checked[key] = now
         if not same_in_drive(connection, file_id, video):
             log.warning("Kept %s %s: its Google Drive copy could not be confirmed", source, identifier[:6])

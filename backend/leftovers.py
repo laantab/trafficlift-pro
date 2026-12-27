@@ -1,8 +1,9 @@
 """Clear the half-made pieces of videos that failed, so they do not fill the site's storage.
 
 A finished video removes its own working pieces. One that stops partway leaves them behind for good.
-Only named working files of a video marked failed are removed. Finished videos, videos held for review,
-the owner's own photos and every record are left alone.
+Only named working files are removed, and only from a video that failed, or a tip video that did not pass
+its checks (nobody can open those). Finished videos, campaigns held for review, the owner's own photos and
+every record are left alone.
 """
 import logging
 import shutil
@@ -44,10 +45,10 @@ def sweep():
         return 0
     freed = 0
     try:
-        for module, table in ((growth_api, "videos"), (campaign_api, "jobs")):
+        for module, table, states in ((growth_api, "videos", "'failed','held'"), (campaign_api, "jobs", "'failed'")):
             try:
                 with closing(module.database()) as db:
-                    failed = [row[0] for row in db.execute("SELECT id FROM %s WHERE status='failed'" % table)]
+                    failed = [row[0] for row in db.execute("SELECT id FROM %s WHERE status IN (%s)" % (table, states))]
                 freed += sum(clear_folder(module.root() / job) for job in failed
                              if len(job) == 32 and job.isalnum())
             except (sqlite3.Error, OSError):

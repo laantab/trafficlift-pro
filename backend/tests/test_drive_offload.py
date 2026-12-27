@@ -178,3 +178,10 @@ def test_unposted_tip_waiting_for_the_owner_is_kept(site):
 def test_not_connected_does_nothing(site):
     store.pop("drive", "owner")
     assert offload.tick() == 0 and here()
+
+
+def test_two_records_of_one_file_do_not_stop_the_round(site):
+    video = upload("growth", state="public", video_id="abcdefghijk")
+    store.put("media", "m2", {"id": "m2", "media_hash": "h1", "product": {"title": "y"}})
+    copied("upload", "m2")
+    assert offload.tick() == 2 and not video.is_file() and not here()

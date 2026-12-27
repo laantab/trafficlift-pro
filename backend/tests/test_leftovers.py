@@ -17,9 +17,10 @@ def test_only_failed_videos_lose_their_working_pieces(monkeypatch, tmp_path):
         folder.mkdir()
         for name in ("part0.mp4", "overlay0.png", "video.mp4", "voice.wav", "parts", "photo0.jpg", "problem.txt"):
             (folder / name).write_bytes(b"x" * 10)
-    assert leftovers.sweep() == 50
-    assert {p.name for p in (growth_api.root() / ids["failed"]).iterdir()} == {"photo0.jpg", "problem.txt"}
-    for status in ("ready", "held", "rendering"):
+    assert leftovers.sweep() == 100
+    for status in ("failed", "held"):
+        assert {p.name for p in (growth_api.root() / ids[status]).iterdir()} == {"photo0.jpg", "problem.txt"}
+    for status in ("ready", "rendering"):
         assert len(list((growth_api.root() / ids[status]).iterdir())) == 7
     assert leftovers.sweep() == 0
 
