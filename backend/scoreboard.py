@@ -69,6 +69,24 @@ def by_category(db):
     return {category: (count, views / count) for category, (count, views) in totals.items()}
 
 
+def ending_test(db):
+    """The kitchen tips that end with the follow line beside those that stop on the last step.
+
+    Only videos posted at least two days ago count, so a new one is not judged on its first hours."""
+    push = growth.kitchen_push
+    try:
+        settled = {row[0] for row in db.execute("SELECT day FROM shorts WHERE queued<?",
+                   ((datetime.datetime.now() - datetime.timedelta(days=2)).isoformat(),))}
+    except Exception:
+        settled = set()
+    views = {row[0]: row[1] for row in db.execute("SELECT day, views FROM metrics") if row[0] in settled}
+    halves = {}
+    for name, plain in (("follow", False), ("none", True)):
+        found = [views[day] for day in push.TESTED if day in views and (day in push.NO_ENDING) == plain]
+        halves[name] = {"videos": len(found), "average": round(sum(found) / len(found)) if found else 0}
+    return halves
+
+
 def missed(db, date):
     """Push tips whose day has passed without a post. Each gets one more turn, so a bad one cannot block the line."""
     return {row[0] for row in db.execute("SELECT day FROM assignments GROUP BY day HAVING COUNT(*)<2 AND MAX(substr(date,1,10))<?", (date,))
@@ -248,6 +266,7 @@ def overview(db):
         "categories": sorted(({"name": growth.CATEGORIES[key], "videos": count, "average": round(average)}
                               for key, (count, average) in results.items()), key=lambda row: -row["average"]),
         "queue": queue(db),
+        "ending_test": ending_test(db),
         "decisions": [dict(row) for row in db.execute("SELECT made, text FROM decisions ORDER BY id DESC LIMIT 15")],
         "questions": [dict(row) for row in db.execute(
             "SELECT id, made, title, detail FROM proposals WHERE answer IS NULL ORDER BY id")],
@@ -284,6 +303,11 @@ def report_lines():
         data = overview(db)
     lines = ["- %s: %s views a video (%d made)" % (row["name"], format(row["average"], ","), row["videos"])
              for row in data["categories"]]
+    test = data["ending_test"]
+    if test["follow"]["videos"] and test["none"]["videos"]:
+        lines.append("- Kitchen tip endings: %s views a video with the follow line (%d made), %s without it (%d made)" % (
+            format(test["follow"]["average"], ","), test["follow"]["videos"],
+            format(test["none"]["average"], ","), test["none"]["videos"]))
     lines += ["- Next up: " + row["topic"] for row in data["queue"][:3]]
     lines += ["- NEEDS YOUR YES OR NO: " + row["title"] for row in data["questions"]]
     return lines

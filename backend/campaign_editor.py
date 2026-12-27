@@ -26,7 +26,8 @@ def check_copy(product, lines, drafts):
         raise EditorialHold("The campaign needs four complete scenes.")
     if _PLACEHOLDER.search(" ".join(lines)) or _RISKY_CLAIMS.search(" ".join(lines)):
         raise EditorialHold("A claim or placeholder needs editorial review.")
-    if product["name"].casefold() not in lines[-1].casefold():
+    # A tip that stops on its last step still shows the account name on screen in every scene.
+    if not product.get("no_ending") and product["name"].casefold() not in lines[-1].casefold():
         raise EditorialHold("The closing line must identify the advertised product.")
     store = urlsplit(link)
     if url.path.startswith("/go/"):

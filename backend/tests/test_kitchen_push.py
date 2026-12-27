@@ -33,7 +33,9 @@ def test_every_kitchen_tip_passes_the_plans_checks_and_has_a_link():
         item = growth.stock_entry(tip["day"])
         assert [c for c in growth.review(item) if not c["ok"]] == [], tip["topic"]
         assert len(item["searches"]) == 4 and len(item["cover_text"]) <= 28
-        assert item["scenes"][-1]["say"].endswith("for more kitchen tips.")
+        assert item["scenes"][-1]["say"].endswith("for more kitchen tips.") != (tip["day"] in kitchen_push.NO_ENDING)
+        if tip["day"] in kitchen_push.TESTED:
+            assert "you" in item["scenes"][0]["say"].casefold(), "the first line is about the viewer"
         assert growth.link_note(tip["day"]).endswith(growth.DISCLOSURE)
         assert " I " not in " ".join(s["say"] for s in item["scenes"])     # never a personal trial
 
@@ -106,3 +108,28 @@ def test_the_day_we_met_openings_run_only_in_season():
         used.append(out[0])
     assert campaigns.day_we_met(paper, used, datetime.date(2027, 1, 20)) is None
     assert campaigns.day_we_met({"name": "Comic Book Creator"}, [], datetime.date(2027, 1, 20)) is None
+
+
+def test_half_the_tips_drop_the_follow_line_spread_over_the_products():
+    assert len(kitchen_push.NO_ENDING) == 14 and set(kitchen_push.NO_ENDING) <= set(kitchen_push.TESTED)
+    assert len(kitchen_push.TESTED) == 26
+    kinds = {}
+    for day, product, *_ in kitchen_push._TIPS:
+        if day in kitchen_push.TESTED:
+            kinds.setdefault(product, []).append(day in kitchen_push.NO_ENDING)
+    assert all(set(found) == {True, False} for found in kinds.values())
+    # Only these tips may skip the invitation. Every other script still needs it.
+    item = growth.stock_entry(kitchen_push.DAYS[0])
+    assert not growth.ready(item, [*[s["say"] for s in item["scenes"][:3]], "Cook them from frozen."])
+
+
+def test_the_two_endings_are_compared_once_videos_have_had_two_days(site):
+    now = datetime.datetime.now()
+    with closing(growth_youtube.database()) as db, db:
+        rows = [(45, 300, 5), (46, 100, 5), (47, 50, 5), (48, 9000, 0), (43, 7000, 9)]   # 48 is new, 43 is an old one
+        for day, views, age in rows:
+            db.execute("INSERT INTO shorts VALUES (?,?,?)", (day, "v", (now - datetime.timedelta(days=age)).isoformat()))
+            db.execute("INSERT INTO metrics VALUES (?,?,0,'')", (day, views))
+        assert scoreboard.ending_test(db) == {"follow": {"videos": 1, "average": 50}, "none": {"videos": 2, "average": 200}}
+    assert any("50 views a video with the follow line (1 made), 200 without it (2 made)" in line
+               for line in scoreboard.report_lines())

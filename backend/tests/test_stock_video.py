@@ -58,3 +58,30 @@ def test_a_loud_voice_that_the_sound_encoder_pushes_too_high_is_turned_down_not_
     out.mkdir()
     stock_video.render_stock_video(out, product, [photo] * 4, [scene["say"] for scene in item["scenes"]])
     assert verified(out, "video") and not (out / "audio-headroom.mp4").exists()
+
+
+def test_a_kitchen_tip_moves_in_every_scene_and_may_stop_on_its_last_step(tmp_path, monkeypatch):
+    monkeypatch.setattr(stock_video, "speak", tone)
+    photo, clip = tmp_path / "photo.jpg", tmp_path / "clip.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=1200x1600", "-frames:v", "1",
+                    "-pix_fmt", "yuvj420p", str(photo)], check=True)
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-loop", "1", "-i", str(photo), "-t", "1", "-r", "30", "-pix_fmt", "yuv420p",
+                    str(clip)], check=True)      # a clip in which nothing moves, to show the cut in
+    item = growth.stock_entry(growth.kitchen_push.NO_ENDING[0])
+    product = {"name": growth.ACCOUNT, "destination": growth.PROFILE, "feature": item["topic"], "prompt": "",
+               "affiliate": False, "cover_text": item["cover_text"], "no_ending": item["no_ending"], "moving": True}
+    out = tmp_path / "job"
+    out.mkdir()
+    lines = [scene["say"] for scene in item["scenes"]]
+    stock_video.render_stock_video(out, product, [photo, clip, photo, clip], lines)
+    assert verified(out, "video")
+    raw = subprocess.check_output(["ffmpeg", "-v", "error", "-i", str(out / "video.mp4"), "-vf", "crop=1080:500:0:560,scale=54:25,format=gray",
+                                   "-f", "rawvideo", "pipe:1"])
+    frames = np.frombuffer(raw, dtype=np.uint8).reshape(-1, 25, 54).astype(int)
+    start = 0
+    for clip_audio in tone(lines)[0]:
+        length = int((len(clip_audio) / 24000 + .38) * 25)
+        assert np.abs(frames[start + 2] - frames[start + length - 4]).mean() > 4, "a scene held still"
+        start += length + 1
+    with pytest.raises(Exception, match="closing line"):
+        stock_video.render_stock_video(out, {**product, "no_ending": False}, [photo] * 4, lines)

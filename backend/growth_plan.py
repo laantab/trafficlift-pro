@@ -654,7 +654,7 @@ def entry(day):
                     "format": fmt, "format_name": FORMATS[fmt][0], "format_how": FORMATS[fmt][1],
                     "topic": topic, "hook": hook, "cover_text": cover, "keywords": keywords,
                     "scenes": [{"say": s, "show": v, "text": t} for s, v, t in scenes],
-                    "caption": caption, "hashtags": tags}
+                    "caption": caption, "hashtags": tags, "no_ending": d in kitchen_push.NO_ENDING}
     raise KeyError(day)
 
 
@@ -718,10 +718,12 @@ def review(item, lines=None):
         "Fine." if loss_ok else 'Say "my own experience, not a typical result" with any weight you lost.')
     bait = _BAIT.search(spoken + " " + item["caption"])
     last = lines[-1] if lines else ""
-    add("Ending invites, without bait", bool(_INVITE.search(last)) and not bait,
-        "Fine." if _INVITE.search(last) and not bait else
+    plain = item.get("no_ending")       # the tips testing a video that stops on its last step
+    invites = plain or _INVITE.search(last)
+    add("Ending invites, without bait", invites and not bait,
+        "Fine." if invites and not bait else
         "End with a plain invitation to follow, comment, save or share. No giveaways or 'comment YES'.")
-    add("Ending names your account", ACCOUNT.casefold() in last.casefold(),
+    add("Ending names your account", plain or ACCOUNT.casefold() in last.casefold(),
         f'Say "{ACCOUNT}" in the last line.')
     tags = item["hashtags"]
     add("Caption and hashtags", 0 < len(item["caption"]) <= 150 and 3 <= len(tags) <= 5

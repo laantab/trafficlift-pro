@@ -353,7 +353,8 @@ def start_stock(day, job, lines=None):
             db.execute("INSERT INTO videos VALUES (?,?,?,?,?)",
                        (job, day, "rendering", json.dumps(lines), datetime.datetime.now().isoformat()))
         product = {"name": growth.ACCOUNT, "destination": growth.PROFILE, "feature": item["topic"],
-                   "prompt": "", "affiliate": False, "cover_text": item["cover_text"]}
+                   "prompt": "", "affiliate": False, "cover_text": item["cover_text"],
+                   "no_ending": item["no_ending"], "moving": day in growth.kitchen_push.TESTED}
         threading.Thread(target=build_stock, args=(job, product, item["searches"], lines), daemon=True).start()
     except Exception:
         render_lock.release()

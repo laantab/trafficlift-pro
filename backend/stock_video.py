@@ -47,6 +47,17 @@ def speak(lines):
     return narrate(lines)
 
 
+def background(still, frames, moving):
+    """The picture filter for one scene. A moving scene never holds the same view for its whole length."""
+    fill = "scale={0}:{1}:force_original_aspect_ratio=increase,crop={0}:{1}"
+    if not moving:
+        return fill.format(1080, 1920) + ",fps=25,setsar=1"
+    if still:       # a photo pushes in slowly; the larger working size keeps the push smooth
+        return fill.format(1620, 2880) + f",zoompan=z='1+0.14*on/{frames}':x='(iw-iw/zoom)/2':y='(ih-ih/zoom)/2':d={frames}:s=1080x1920:fps=25,setsar=1"
+    # a clip already moves, so it cuts in closer halfway through
+    return fill.format(1080, 1920) + f",fps=25,zoompan=z='if(lt(on,{frames // 2}),1,1.18)':x='(iw-iw/zoom)/2':y='(ih-ih/zoom)/2':d=1:s=1080x1920:fps=25,setsar=1"
+
+
 def render_stock_video(directory, product, media, lines):
     """media: four paths, each an .mp4 clip or a .jpg photo, in scene order."""
     import numpy as np
@@ -66,11 +77,12 @@ def render_stock_video(directory, product, media, lines):
         overlay(directory / f"overlay{i}.png", product["name"], line, product.get("cover_text") if i == 0 else "",
                 last=(i == len(lines) - 1))
         still = str(source).lower().endswith((".jpg", ".jpeg", ".png"))
-        feed = ["-loop", "1", "-i", str(source)] if still else ["-stream_loop", "-1", "-i", str(source)]
+        frames, moving = round(duration * 25), bool(product.get("moving"))
+        feed = (["-i", str(source)] if moving else ["-loop", "1", "-i", str(source)]) if still else ["-stream_loop", "-1", "-i", str(source)]
         subprocess.run(["ffmpeg", "-v", "error", "-y", *feed, "-i", f"overlay{i}.png", "-filter_complex",
-                        "[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,fps=25,setsar=1[bg];"
+                        "[0:v]" + background(still, frames, moving) + "[bg];"
                         "[bg][1:v]overlay=0:0,scale=in_range=full:out_range=tv,format=yuv420p[v]",
-                        "-map", "[v]", "-an", "-frames:v", str(round(duration * 25)), "-color_range", "tv",
+                        "-map", "[v]", "-an", "-frames:v", str(frames), "-color_range", "tv",
                         "-c:v", "libx264", "-threads", "2", "-preset", "veryfast", f"part{i}.mp4"],
                        cwd=directory, check=True, timeout=300)
         parts.append(f"file part{i}.mp4")
