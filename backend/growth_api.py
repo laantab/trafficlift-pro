@@ -399,7 +399,8 @@ def capacity(request: Request):
                 used = row[0] if row else 0
             except sqlite3.Error:
                 used = 0
-    return {"limit": limit, "used": used}
+    from backend import leftovers
+    return {"limit": limit, "used": used, "free_mb": leftovers.free_mb()}
 
 
 def make_todays_video():
@@ -451,7 +452,10 @@ worker = None
 
 
 def run():
+    from backend import leftovers
+    leftovers.sweep()
     while not stop.wait(600):
+        leftovers.sweep()
         try:
             make_todays_video()
             make_second_video()

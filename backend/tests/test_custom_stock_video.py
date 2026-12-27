@@ -45,7 +45,8 @@ def test_custom_video_starts_once_and_is_not_a_plan_day(owner, monkeypatch):
     with closing(growth_api.database()) as db:
         assert db.execute("SELECT day FROM videos WHERE id=?", (first.json()["id"],)).fetchone()["day"] is None
     assert owner.get("/api/v1/growth/videos/" + request).json()["day"] is None
-    assert owner.get("/api/v1/growth/capacity").json() == {"limit": 3, "used": 0}
+    room = owner.get("/api/v1/growth/capacity").json()
+    assert (room["limit"], room["used"]) == (3, 0) and room["free_mb"] >= 0
     assert owner.get("/pin-relay").status_code == 200
     assert owner.post("/api/v1/growth/custom-videos", json={**BODY, "request_id": str(uuid.uuid4()),
                                                             "destination": "http://plain.example/x"}).status_code == 422
