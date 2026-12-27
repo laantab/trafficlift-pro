@@ -463,7 +463,8 @@ def make_second_video(now=None):
         day = scoreboard.second_pick(db, now.date().isoformat())
         if day is None:
             return
-        tries = [row[0] for row in db.execute("SELECT status FROM videos WHERE day=?", (day,))]
+        tries = [row[0] for row in db.execute("SELECT status FROM videos WHERE day=? AND (made>=? OR status='ready')",
+                                              (day, now.date().isoformat()))]
     if send_finished(day):
         return
     if len(tries) >= 2 or any(status in ("ready", "rendering", "held") for status in tries):

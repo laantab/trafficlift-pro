@@ -46,6 +46,7 @@ def test_two_different_tips_a_day_for_two_weeks_then_the_plan_carries_on(site):
             pair = [scoreboard.pick(db, 30, date), scoreboard.second_pick(db, date)]
             assert pair == [scoreboard.pick(db, 30, date), scoreboard.second_pick(db, date)]    # never changes
             seen += pair
+            db.executemany("INSERT INTO shorts VALUES (?,'v',?)", [(day, date) for day in pair])
         assert sorted(seen) == list(kitchen_push.DAYS)
         assert scoreboard.second_pick(db, "2027-01-09") is None
         assert scoreboard.pick(db, 30, "2027-01-09") <= 30
@@ -57,7 +58,7 @@ def test_second_video_waits_for_the_afternoon_and_the_dates(site, monkeypatch):
     def start(day, job, lines=None):
         made.append(day)
         with closing(growth_api.database()) as db, db:
-            db.execute("INSERT INTO videos VALUES (?,?,?,?,?)", (job, day, "failed", "[]", "now"))
+            db.execute("INSERT INTO videos VALUES (?,?,?,?,?)", (job, day, "failed", "[]", "2026-12-26T16:05"))
     monkeypatch.setattr(growth_api, "start_stock", start)
     monkeypatch.setattr(growth_api.stock_media, "configured", lambda: True)
     monkeypatch.setattr(growth_api, "today", lambda: datetime.date(2026, 12, 26))

@@ -69,10 +69,19 @@ def by_category(db):
     return {category: (count, views / count) for category, (count, views) in totals.items()}
 
 
-def ranked(db, taken=()):
+def missed(db, date):
+    """Push tips whose day has passed without a post. Each gets one more turn, so a bad one cannot block the line."""
+    return {row[0] for row in db.execute("SELECT day FROM assignments GROUP BY day HAVING COUNT(*)<2 AND MAX(substr(date,1,10))<?", (date,))
+            if row[0] in growth.ready_tips.DAYS + growth.kitchen_push.DAYS}
+
+
+def ranked(db, taken=(), date=None):
     """Tips still to post, best first, each with the plain reason for its place."""
     tables(db)
-    used = posted_days(db) | {row[0] for row in db.execute("SELECT day FROM assignments")} | set(taken)
+    assigned = {row[0] for row in db.execute("SELECT day FROM assignments")}
+    if date:
+        assigned -= missed(db, date)
+    used = posted_days(db) | assigned | set(taken)
     results = by_category(db)
     measured = sum(count for count, _ in results.values())
     overall = sum(count * average for count, average in results.values()) / measured if measured else 0.0
@@ -105,8 +114,8 @@ def ranked(db, taken=()):
     return rows
 
 
-def choose(db, picks_so_far, taken=()):
-    rows = ranked(db, taken)
+def choose(db, picks_so_far, taken=(), date=None):
+    rows = ranked(db, taken, date)
     if not rows:
         return None
     if rows[0]["day"] in growth.FIRST:
@@ -125,7 +134,7 @@ def pick(db, calendar_day, date):
     if row:
         return row[0]
     first = not db.execute("SELECT 1 FROM assignments").fetchone()
-    chosen = None if first or not is_on(db) else choose(db, db.execute("SELECT COUNT(*) FROM assignments").fetchone()[0])
+    chosen = None if first or not is_on(db) else choose(db, db.execute("SELECT COUNT(*) FROM assignments").fetchone()[0], date=date)
     if chosen and chosen["day"] != calendar_day:
         day, reason = chosen["day"], chosen["reason"]
         db.execute("INSERT INTO decisions (made, text) VALUES (?,?)",
@@ -143,7 +152,7 @@ def second_pick(db, date):
     row = db.execute("SELECT day FROM assignments WHERE date=?", (slot,)).fetchone()
     if row:
         return row[0]
-    chosen = next((row for row in ranked(db) if row["day"] in growth.ready_tips.DAYS + growth.kitchen_push.DAYS), None)
+    chosen = next((row for row in ranked(db, date=date) if row["day"] in growth.ready_tips.DAYS + growth.kitchen_push.DAYS), None)
     if not chosen:
         return None
     db.execute("INSERT INTO assignments VALUES (?,?,?)", (slot, chosen["day"], chosen["reason"]))
@@ -155,9 +164,11 @@ def second_pick(db, date):
 def queue(db, size=5):
     """The next few tips in the order they would be chosen today. Nothing is saved."""
     count = db.execute("SELECT COUNT(*) FROM assignments").fetchone()[0]
+    from backend import growth_api
+    date = growth_api.today().isoformat()
     taken, rows = set(), []
     for step in range(size):
-        chosen = choose(db, count + step, taken)
+        chosen = choose(db, count + step, taken, date)
         if not chosen:
             break
         taken.add(chosen["day"])
