@@ -269,7 +269,9 @@ def overview(db):
         "ending_test": ending_test(db),
         "decisions": [dict(row) for row in db.execute("SELECT made, text FROM decisions ORDER BY id DESC LIMIT 15")],
         "questions": [dict(row) for row in db.execute(
-            "SELECT id, made, title, detail FROM proposals WHERE answer IS NULL ORDER BY id")],
+            # An agent asks the same thing again each week until it is answered. Only its newest wording is shown.
+            "SELECT id, made, title, detail FROM proposals p WHERE answer IS NULL AND NOT (key LIKE 'agent-%' AND EXISTS "
+            "(SELECT 1 FROM proposals n WHERE n.answer IS NULL AND n.key LIKE 'agent-%' AND n.title=p.title AND n.id>p.id)) ORDER BY id")],
         "answered": [dict(row) for row in db.execute(
             "SELECT title, answer, answered FROM proposals WHERE answer IS NOT NULL ORDER BY id DESC LIMIT 10")],
         "signals": signals,
@@ -349,6 +351,13 @@ def read(request: Request):
         return overview(db)
 
 
+@router.get("/api/v1/scoreboard/today")
+def today(request: Request):
+    studio.video_guard(request)
+    from backend import today as screen
+    return screen.summary()
+
+
 @router.post("/api/v1/scoreboard/settings")
 def save(payload: Auto, request: Request):
     studio.video_guard(request)
@@ -394,6 +403,9 @@ def answer(question: int, payload: Answer, request: Request):
             raise HTTPException(404, "That question is already answered.")
         today = datetime.date.today().isoformat()
         db.execute("UPDATE proposals SET answer=?, answered=? WHERE id=?", (payload.answer, today, question))
+        if row["key"].startswith("agent-"):         # one answer settles the earlier weeks' copies of the same question
+            db.execute("UPDATE proposals SET answer=?, answered=? WHERE answer IS NULL AND key LIKE 'agent-%' AND title=? AND id<?",
+                       (payload.answer, today, row["title"], question))
         db.execute("INSERT INTO decisions (made, text) VALUES (?,?)",
                    (today, "You answered %s to: %s" % (payload.answer.upper(), row["title"])))
     if row["key"].startswith("agent-"):

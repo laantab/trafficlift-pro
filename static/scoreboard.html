@@ -10,15 +10,28 @@ button.plain{background:white;color:#14513f}
 .ask{border:2px solid #d9a93b}.muted{color:#566a63;font-size:15px}.no{color:#9a2b1c;font-weight:600}.ok{color:#14613f}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}.big{font:30px Georgia,serif;display:block}
 .bar{height:12px;border-radius:6px;background:#dfe6df;overflow:hidden;margin:4px 0 12px}.bar i{display:block;height:100%;background:#d9a93b}
+.tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:14px 0}.tiles a{display:block;background:white;border:1px solid #cfd8d0;border-radius:14px;padding:12px 14px;text-decoration:none;color:#1c302c;line-height:1.3}
+.tiles a.warn{border:2px solid #9a2b1c}.tiles a.want{border:2px solid #d9a93b}
+.helper{padding:10px 0;border-top:1px solid #e3e8e2}.helper:first-child{border-top:0}.helper p{margin:2px 0}.tag{font-size:14px;font-weight:600;white-space:nowrap}
+.tag.done{color:#14613f}.tag.problem{color:#9a2b1c}.tag.waiting,.tag.rest,.tag.off,.tag.unknown{color:#566a63}
 .row{display:flex;justify-content:space-between;gap:12px}ol,ul{padding-left:22px;margin:8px 0}li{margin:6px 0}[hidden]{display:none!important}
 </style>
 <main>
 <header><a href="/">TrafficLift Pro</a> · <a href="/owner">Owner Studio</a> · <a href="/growth">Daily Plan</a> · <a href="/analytics">Ad Analytics</a> · <a href="/blog">Blog Writer</a></header>
 <h1>Scoreboard</h1>
-<p class="muted">What is working, what it changed by itself, and what needs your yes or no.</p>
+<p class="muted">What happened today, what is working, and what needs your yes or no.</p>
 <p id="message" role="status" class="no"></p>
+<section id="today" hidden>
+<h2 id="dayTitle"></h2>
+<nav class="tiles" id="tiles" aria-label="Today at a glance"></nav>
+<div id="badBox" hidden><h2 id="bad">Did not work</h2><div class="card"><ul id="badList"></ul></div></div>
+<h2 id="helpersTitle">What each helper did today</h2>
+<div class="card" id="helpers"></div>
+<p class="muted">Jobs that Claude runs on a schedule, such as the grant emails and writing the guides, report in the Claude app instead.</p>
+</section>
 <div id="app" hidden>
 <h2 id="askTitle" hidden>Needs your yes or no</h2>
+<div class="card ask" id="needsBox" hidden><ul id="needsList"></ul></div>
 <div id="asks"></div>
 
 <h2>The numbers</h2>
@@ -65,9 +78,34 @@ function bars(target,rows,label,value){
  target.replaceChildren(...(rows.length?rows.flatMap(r=>{const top=document.createElement('div');top.className='row';top.append(text('span',label(r)),text('strong',value(r).toLocaleString()));
   const bar=document.createElement('div');bar.className='bar';const fill=document.createElement('i');fill.style.width=(100*value(r)/max)+'%';bar.append(fill);return [top,bar]}):[text('p','No view counts yet.','muted')]));
 }
+let asking=null,helpers=null;
+const words={done:'Done',problem:'Problem',waiting:'Not yet',rest:'Not today',off:'Off',unknown:'Could not check'};
+function glance(){
+ const needs=(helpers||[]).flatMap(h=>h.needs),bad=(helpers||[]).flatMap(h=>h.problems.map(p=>[h.name,p]));
+ el('askTitle').hidden=!asking&&!needs.length;
+ el('needsBox').hidden=!needs.length;el('needsList').replaceChildren(...needs.map(n=>text('li',n)));
+ if(!helpers)return;
+ el('badBox').hidden=!bad.length;
+ el('badList').replaceChildren(...bad.map(([name,p])=>{const li=document.createElement('li');li.append(text('strong',name+': '),text('span',p));return li}));
+ const tile=(count,label,to,cls)=>{const a=document.createElement('a');a.href='#'+to;if(cls)a.className=cls;a.append(text('span',count,'big'),text('span',label,'muted'));return a};
+ const open=asking===null?null:asking+needs.length;
+ el('tiles').replaceChildren(
+  tile(open===null?'…':open,open===1?'needs you':'need you',open?'askTitle':'helpersTitle',open?'want':''),
+  tile(bad.length,'did not work',bad.length?'bad':'helpersTitle',bad.length?'warn':''),
+  tile(helpers.filter(h=>h.state==='done').length+' of '+helpers.filter(h=>h.state!=='rest'&&h.state!=='off').length,'helpers done','helpersTitle'));
+}
+function showToday(t){
+ helpers=t.helpers;el('today').hidden=false;el('dayTitle').textContent=t.day+', as of '+t.time;
+ el('helpers').replaceChildren(...t.helpers.map(h=>{const box=document.createElement('div');box.className='helper';
+  const top=document.createElement('div');top.className='row';top.append(text('strong',h.name),text('span',words[h.state],'tag '+h.state));
+  box.append(top,...h.did.map(line=>text('p',line,'muted')));
+  if(h.problems.length)box.append(text('p',h.problems.length===1?'1 thing did not work. It is listed above.':h.problems.length+' things did not work. They are listed above.','muted'));
+  return box}));
+ glance();
+}
 function render(d){
  el('app').hidden=false;
- el('askTitle').hidden=!d.questions.length;
+ asking=d.questions.length;glance();
  el('asks').replaceChildren(...d.questions.map(q=>{const card=document.createElement('section');card.className='card ask';
   card.append(text('strong',q.title),text('p',q.detail));
   for(const [word,cls] of [['yes',''],['no','plain']]){const b=text('button',word==='yes'?'Yes':'No',cls);b.type='button';
@@ -96,5 +134,5 @@ function render(d){
  el('answeredBox').hidden=!d.answered.length;
  el('answered').replaceChildren(...d.answered.map(r=>text('li',r.answered+' · '+r.answer.toUpperCase()+' · '+r.title)));
 }
-(async()=>{await fetch('/api/v1/owner-device/enter',{method:'POST',credentials:'same-origin',cache:'no-store'}).catch(()=>{});render(await api('/api/v1/scoreboard'))})().catch(e=>say(e.message));
+(async()=>{await fetch('/api/v1/owner-device/enter',{method:'POST',credentials:'same-origin',cache:'no-store'}).catch(()=>{});api('/api/v1/scoreboard/today').then(showToday).catch(e=>say(e.message));render(await api('/api/v1/scoreboard'))})().catch(e=>say(e.message));
 </script>
