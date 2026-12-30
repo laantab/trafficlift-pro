@@ -64,7 +64,7 @@ def render_stock_video(directory, product, media, lines):
     import soundfile as sf
     from backend.photo_video import check_video, check_narration_audio
     from backend import campaign_editor as editor
-    from backend.campaigns import posts, repair_muxed_narration
+    from backend.campaigns import LEAN, free_memory, posts, repair_muxed_narration
     editor.check_copy(product, lines, posts(product, lines))
     clips, rate = speak(lines)
     tracks, parts = [], []
@@ -79,11 +79,12 @@ def render_stock_video(directory, product, media, lines):
         still = str(source).lower().endswith((".jpg", ".jpeg", ".png"))
         frames, moving = round(duration * 25), bool(product.get("moving"))
         feed = (["-i", str(source)] if moving else ["-loop", "1", "-i", str(source)]) if still else ["-stream_loop", "-1", "-i", str(source)]
-        subprocess.run(["ffmpeg", "-v", "error", "-y", *feed, "-i", f"overlay{i}.png", "-filter_complex",
+        free_memory()
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-filter_complex_threads", "1", "-threads", "1", *feed, "-i", f"overlay{i}.png", "-filter_complex",
                         "[0:v]" + background(still, frames, moving) + "[bg];"
                         "[bg][1:v]overlay=0:0,scale=in_range=full:out_range=tv,format=yuv420p[v]",
                         "-map", "[v]", "-an", "-frames:v", str(frames), "-color_range", "tv",
-                        "-c:v", "libx264", "-threads", "2", "-preset", "veryfast", f"part{i}.mp4"],
+                        "-c:v", "libx264", *LEAN, "-preset", "veryfast", f"part{i}.mp4"],
                        cwd=directory, check=True, timeout=300)
         parts.append(f"file part{i}.mp4")
     (directory / "parts").write_text("\n".join(parts))

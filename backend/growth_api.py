@@ -430,16 +430,17 @@ def capacity(request: Request):
 
 
 def make_todays_video():
-    """Have today's stock video waiting for the owner. One attempt per day."""
+    """Have today's stock video waiting for the owner. Tried at most twice a day."""
     if not stock_media.configured() or not (studio.storage() / "growth" / "growth.sqlite").exists():
         return
     with closing(database()) as db, db:
         if not setting(db, "start"):
             return
         day = todays_day(db)
-        tried = db.execute("SELECT 1 FROM videos WHERE day=? AND made>=?",
-                           (day, today().isoformat())).fetchone() or \
-            db.execute("SELECT 1 FROM videos WHERE day=? AND status='ready'", (day,)).fetchone()
+        tries = [row[0] for row in db.execute("SELECT status FROM videos WHERE day=? AND (made>=? OR status='ready')",
+                                              (day, today().isoformat()))]
+    # One more try after a failure, such as the site restarting partway through.
+    tried = len(tries) >= 2 or any(status in ("ready", "rendering", "held") for status in tries)
     if send_finished(day) or tried or not growth.stock_entry(day):
         return
     try:
