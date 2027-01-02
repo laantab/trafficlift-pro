@@ -71,7 +71,7 @@ def products(request: Request):
     studio.video_guard(request)
     with database() as db:
         return [{"id":"holiday", "name":HOLIDAY["name"]}] + [
-            {"id":row["id"], "name":json.loads(row["data"])["name"]} for row in db.execute("SELECT * FROM products")]
+            {"id":row["id"], "name":json.loads(row["data"])["name"], "real_photo":bool(json.loads(row["data"]).get("real_photo"))} for row in db.execute("SELECT * FROM products")]
 
 
 class StoreLink(BaseModel):
@@ -142,6 +142,66 @@ def save_product(product: Product, request: Request):
         shutil.rmtree(folder, ignore_errors=True)
         raise HTTPException(422,"Check the cover image and optional interior PDF. Use an unlocked PDF with 2 to 600 pages.") from exc
     return {"id":key}
+
+
+class RealPhoto(BaseModel):
+    image: str = Field(min_length=1, max_length=3_000_000)
+    source: str = Field(min_length=3, max_length=500)
+    permission: Literal["owned", "licensed"]
+    approved: Literal[True]
+
+
+@router.post("/api/v1/campaign-products/{key}/real-photo")
+def save_real_photo(key: str, photo: RealPhoto, request: Request):
+    """Attach a source-cleared lifestyle hook to an existing product; never replace its artwork."""
+    from PIL import Image, ImageOps
+    studio.video_guard(request)
+    if request.headers.get("origin", "").rstrip("/") != str(request.base_url).rstrip("/"):
+        raise HTTPException(403, "Save the photo from TrafficLift.")
+    with closing(database()) as db, db:
+        if not db.execute("SELECT 1 FROM products WHERE id=?", (key,)).fetchone():
+            raise HTTPException(404, "Choose a saved product first.")
+        source = photo.source.strip()
+        if len(source) < 3:
+            raise HTTPException(422, "Record where the photo came from and permission to use it.")
+        filename = uuid.uuid4().hex + ".jpg"
+        folder = root() / key / "real-photo"
+        try:
+            with Image.open(io.BytesIO(base64.b64decode(photo.image, validate=True))) as im:
+                if im.width * im.height > 12_000_000:
+                    raise ValueError("Please resize the photo.")
+                pic = ImageOps.exif_transpose(im).convert("RGB")
+                pic.thumbnail((1400, 1600))
+                folder.mkdir(exist_ok=True)
+                pic.save(folder / filename, quality=88)
+        except (ValueError, OSError, Image.DecompressionBombError) as exc:
+            raise HTTPException(422, "Use a valid, resized photo.") from exc
+        # Immutable asset names prevent replacing art while a rendering job reads it.
+        db.execute("BEGIN IMMEDIATE")
+        data = json.loads(db.execute("SELECT data FROM products WHERE id=?", (key,)).fetchone()["data"])
+        data["real_photo"] = {"filename": filename, "source": source,
+                              "permission": photo.permission, "approved": True}
+        db.execute("UPDATE products SET data=? WHERE id=?", (json.dumps(data), key))
+    return {"id": key, "real_photo": True}
+
+
+def approved_photo(key, product):
+    record = product.get("real_photo")
+    if not record:
+        return None
+    try:
+        name = record["filename"]
+        if (uuid.UUID(hex=Path(name).stem).hex + ".jpg" != name
+                or record["approved"] is not True
+                or record["permission"] not in ("owned", "licensed")
+                or len(record["source"].strip()) < 3):
+            raise ValueError("Missing approval or source")
+        path = root() / key / "real-photo" / name
+        if not path.is_file():
+            raise ValueError("Missing photo")
+        return path
+    except (KeyError, TypeError, AttributeError, ValueError):
+        raise HTTPException(409, "The approved real photo is missing or invalid. Save an approved photo before making this ad.")
 
 
 def build(job, product, images, lines, holiday=False):
@@ -290,7 +350,11 @@ def launch(key, job, rotate=False, story=None):
                 raise HTTPException(404,"Choose a saved product.")
             product = json.loads(saved["data"])
             photos = sorted((root()/key).glob("*.jpg"))
+            if not photos:
+                raise HTTPException(409, "Save actual product artwork before making this ad.")
             images = [photos[0], photos[min(1,len(photos)-1)], photos[-1], photos[0]]
+        # Validate the configured asset before reserving a render or consuming an opening.
+        hook_photo = approved_photo(key, product) if not holiday and not story else None
         if not render_lock.acquire(False):
             raise HTTPException(409,"Another campaign is rendering. Try again when it finishes.")
         folder = root()/job
@@ -334,14 +398,21 @@ def launch(key, job, rotate=False, story=None):
             if edition is not None:
                 # The couples edition: its own pictures and its own counted link. The birthday openings' results stay clean.
                 from backend.campaigns import DAY_WE_MET_EDITION, DAY_WE_MET_PICTURES
-                images = picture_order(DAY_WE_MET_PICTURES, edition)
+                # The same person/photo must come before the personalized newspaper reveal.
+                # Rotating the four visual roles would break the before/after story.
+                images = list(DAY_WE_MET_PICTURES)
+                product = {**product, "photo_first": "couples"}
                 (folder/"edition.json").write_text(json.dumps(DAY_WE_MET_EDITION), encoding="utf-8")
             product = counted(product, "video", None if story else variant if edition is None else edition)
             if not story and edition is None:
                 from backend import ad_agent
                 # A repeated opening shows the pictures in a new order, so the video is new and
                 # YouTube does not refuse it as a copy of one already posted.
-                images = picture_order(images, ad_agent.times_run(key, variant))
+                if hook_photo is not None:
+                    images = [hook_photo, photos[0], photos[-1], photos[0]]
+                    product = {**product, "photo_first": "approved"}
+                else:
+                    images = picture_order(images, ad_agent.times_run(key, variant))
                 ad_agent.record_launch(job, key, variant)
             threading.Thread(target=build,args=(job,product,images,lines,holiday),daemon=True).start()
         except Exception:

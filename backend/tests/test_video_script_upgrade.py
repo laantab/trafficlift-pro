@@ -1,4 +1,5 @@
 import pytest
+from datetime import date
 from unittest.mock import patch
 from pathlib import Path
 from backend.product_facts import resolve_video_facts
@@ -9,7 +10,17 @@ from backend.photo_video_api import worker, VideoRequest
 import json
 
 
-def test_oura_full_script_has_reason_to_buy_and_purchase_details():
+@pytest.fixture
+def reviewed_packet_date(monkeypatch):
+    """The curated Oura packet is intentionally time-limited; check the reviewed window deterministically."""
+    class ReviewedDate(date):
+        @classmethod
+        def today(cls):
+            return cls(2026, 12, 30)
+    monkeypatch.setattr("backend.product_facts.date", ReviewedDate)
+
+
+def test_oura_full_script_has_reason_to_buy_and_purchase_details(reviewed_packet_date):
     with patch('backend.product_facts.listing_images') as lookup:
         facts = resolve_video_facts('Oura Ring 4 : Target', 'https://www.target.com/p/oura-ring-4')
         plan = build_sales_plan('Oura Ring 4 : Target', facts.pop('benefit'),
@@ -25,10 +36,22 @@ def test_oura_full_script_has_reason_to_buy_and_purchase_details():
     assert 'not a live lookup' in plan['review']['evidence_status']
 
 
-def test_ring_facts_do_not_apply_to_accessories_or_different_models():
+def test_ring_facts_do_not_apply_to_accessories_or_different_models(reviewed_packet_date):
     with patch('backend.product_facts.listing_images'):
         for name in ['Oura Ring 4 Sizing Kit', 'Oura Ring 3', 'Oura Ring 5', 'Oura Ring 4 Charger']:
             assert resolve_video_facts(name, 'https://www.target.com/p/item') == {}
+
+
+def test_expired_reviewed_packet_requires_fresh_seller_facts(monkeypatch):
+    class ExpiredDate(date):
+        @classmethod
+        def today(cls):
+            return cls(2027, 1, 2)
+    monkeypatch.setattr("backend.product_facts.date", ExpiredDate)
+    with patch("backend.product_facts.listing_images", return_value=[]) as lookup, \
+         patch("backend.live_research._is_tavily_configured", return_value=False):
+        assert resolve_video_facts("Oura Ring 4 : Target", "https://www.target.com/p/oura-ring-4") == {}
+    lookup.assert_called_once()
 
 
 def test_matched_meta_facts_are_retrieved_without_jsonld():
@@ -53,7 +76,7 @@ def test_cta_ends_near_video_end_instead_of_early_silent_hold():
     assert starts[1] > starts[0]+2
 
 
-def test_worker_rehydrates_history_product_and_uses_requested_preset(tmp_path):
+def test_worker_rehydrates_history_product_and_uses_requested_preset(tmp_path, reviewed_packet_date):
     payload = VideoRequest.model_construct(name='Oura Ring 4 : Target',image_url='https://example.com/ring.jpg',
                            product_url='https://www.target.com/p/oura-ring-4',seconds=15)
     plan = build_sales_plan(payload.name,'',payload.product_url,15)

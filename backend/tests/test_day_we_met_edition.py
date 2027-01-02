@@ -28,7 +28,10 @@ def site(tmp_path, monkeypatch):
         made.append((job, product, images, lines))
         campaign_api.render_lock.release()
     monkeypatch.setattr(campaign_api, "build", build)
-    monkeypatch.setattr(campaign_api.threading, "Thread", lambda target, args, daemon: type("T", (), {"start": lambda s: target(*args)})())
+    # Stub only the campaign module’s thread factory, not global threading.Thread.
+    from types import SimpleNamespace
+    monkeypatch.setattr(campaign_api, "threading", SimpleNamespace(
+        Thread=lambda target, args, daemon: type("T", (), {"start": lambda s: target(*args)})()))
     (campaign_api.root() / "paper").mkdir()
     Image.new("RGB", (900, 1100), "white").save(campaign_api.root() / "paper" / "0.jpg")
     with closing(campaign_api.database()) as db, db:
@@ -71,7 +74,7 @@ def test_couples_videos_run_only_from_jan_2_to_feb_14_and_are_never_about_birthd
         if couple:
             assert product["name"] == "The Day We Met" and "the day we met" in short["title"].casefold()
             assert not any(word in everything for word in ("birthday", "was born", "hometown", "day-i-was-b", "/go/what-"))
-            assert {p.name for p in images} == {"met-headline.jpg", "met-page.jpg", "met-story.jpg"} and all(p.is_file() for p in images)
+            assert [p.name for p in images] == ["met-couple-photo.jpg", "met-page-real-photo.jpg", "met-story-real-photo.jpg", "met-headline-real-photo.jpg"] and all(p.is_file() for p in images)
             with closing(product_results.database()) as db:
                 assert product_results.own_store(db, product["destination"]).endswith("?occasion=met")
         else:
@@ -85,6 +88,7 @@ def test_every_couples_opening_runs_once_then_birthday_videos_return(site, monke
     on(monkeypatch, 2027, 1, 10)
     videos = [make(site) for _ in range(len(campaigns.DAY_WE_MET) + 1)]
     assert [v[1]["name"] for v in videos] == ["The Day We Met"] * 44 + [PAPER["name"]]
+    assert all(v[2] == campaigns.DAY_WE_MET_PICTURES for v in videos[:-1])
     assert len({v[3][0] for v in videos}) == 45 and len({v[1]["destination"] for v in videos}) == 45
     for job, product, _, lines in videos:
         package(job, product, lines)
@@ -160,3 +164,52 @@ def test_there_is_one_couples_opening_for_every_day_to_valentines():
     for hook, cover in campaigns.DAY_WE_MET:
         assert len(hook.split()) <= 16 and len(cover) <= 20, hook
         assert len(hook + " | The Day We Met") <= 100, hook        # the opening stays in the title
+
+
+def test_approved_photo_saved_for_existing_product_and_always_opens_ordinary_ads(site, monkeypatch):
+    import base64
+    from io import BytesIO
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from PIL import Image
+
+    on(monkeypatch, 2027, 2, 15)
+    app = FastAPI()
+    app.include_router(campaign_api.router)
+    owner = TestClient(app)
+    monkeypatch.setenv("TRAFFICLIFT_FREE_VIDEO", "1")
+    source = BytesIO()
+    Image.new("RGB", (700, 500), "navy").save(source, format="JPEG")
+    data = {"image": base64.b64encode(source.getvalue()).decode(),
+            "source": "Owner's approved fictional test photo", "permission": "owned", "approved": True}
+    route = "/api/v1/campaign-products/paper/real-photo"
+    assert owner.post(route, json=data).status_code == 403
+    headers = {"origin": "http://testserver"}
+    assert owner.post(route, json={**data, "approved": False}, headers=headers).status_code == 422
+    assert owner.post(route, json={**data, "source": "   "}, headers=headers).status_code == 422
+    assert owner.post(route, json={**data, "image": "not a photo"}, headers=headers).status_code == 422
+    assert owner.post(route, json=data, headers=headers).status_code == 200
+    with closing(campaign_api.database()) as db:
+        saved = json.loads(db.execute("SELECT data FROM products WHERE id='paper'").fetchone()[0])
+        assert db.execute("SELECT COUNT(*) FROM jobs").fetchone()[0] == 0
+    photo = campaign_api.approved_photo("paper", saved)
+    cover = campaign_api.root() / "paper" / "0.jpg"
+    assert saved["real_photo"]["source"] == data["source"]
+    assert photo.is_file() and cover.is_file() and photo != cover
+    for _ in range(3):
+        job, product, images, lines = make(site)
+        assert product["photo_first"] == "approved"
+        assert images == [photo, cover, cover, cover]
+        assert product["name"] == PAPER["name"]
+        package(job, product, lines)
+    # Missing approved asset must not spend a render or silently substitute the wrong photo.
+    photo.unlink()
+    with pytest.raises(Exception) as raised:
+        campaign_api.launch("paper", uuid.uuid4().hex, rotate=True)
+    assert raised.value.status_code == 409
+    with closing(campaign_api.database()) as db:
+        assert db.execute("SELECT COUNT(*) FROM jobs").fetchone()[0] == 3
+    # Real-photo upload remains owner-authenticated on hosted service.
+    monkeypatch.setenv("TRAFFICLIFT_HOSTED_VIDEO", "1")
+    monkeypatch.setenv("TRAFFICLIFT_HOSTED_VIDEO_ACCESS_TOKEN", "test-token-" * 4)
+    assert owner.post(route, json=data, headers=headers).status_code == 401
