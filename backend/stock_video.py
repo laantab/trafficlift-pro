@@ -11,6 +11,23 @@ import subprocess
 import textwrap
 
 
+# The server has 512 MB for the app and ffmpeg together. One thread per stage and no
+# look-ahead keep a scene far smaller; the file is a little larger and looks the same.
+LEAN_FILTERS = ("-filter_threads", "1", "-filter_complex_threads", "1")
+LEAN_X264 = ("-threads", "1", "-x264-params", "rc-lookahead=0:sync-lookahead=0:mbtree=0:bframes=0:ref=1")
+
+
+def release_memory():
+    """Give memory Python has finished with back to the server before ffmpeg needs it."""
+    import ctypes
+    import gc
+    gc.collect()
+    try:
+        ctypes.CDLL("libc.so.6").malloc_trim(0)
+    except (OSError, AttributeError):
+        pass    # Windows and macOS
+
+
 def overlay(path, name, line, cover, last=False):
     from PIL import Image, ImageDraw, ImageFont
     fontfile = os.getenv("TRAFFICLIFT_FONT") or ("C:/Windows/Fonts/arial.ttf" if os.name == "nt"
@@ -64,7 +81,7 @@ def render_stock_video(directory, product, media, lines):
     import soundfile as sf
     from backend.photo_video import check_video, check_narration_audio
     from backend import campaign_editor as editor
-    from backend.campaigns import LEAN, free_memory, posts, repair_muxed_narration
+    from backend.campaigns import posts, repair_muxed_narration
     editor.check_copy(product, lines, posts(product, lines))
     clips, rate = speak(lines)
     tracks, parts = [], []
@@ -79,12 +96,12 @@ def render_stock_video(directory, product, media, lines):
         still = str(source).lower().endswith((".jpg", ".jpeg", ".png"))
         frames, moving = round(duration * 25), bool(product.get("moving"))
         feed = (["-i", str(source)] if moving else ["-loop", "1", "-i", str(source)]) if still else ["-stream_loop", "-1", "-i", str(source)]
-        free_memory()
-        subprocess.run(["ffmpeg", "-v", "error", "-y", "-filter_complex_threads", "1", "-threads", "1", *feed, "-i", f"overlay{i}.png", "-filter_complex",
+        release_memory()
+        subprocess.run(["ffmpeg", "-v", "error", "-y", *LEAN_FILTERS, "-threads", "1", *feed, "-i", f"overlay{i}.png", "-filter_complex",
                         "[0:v]" + background(still, frames, moving) + "[bg];"
                         "[bg][1:v]overlay=0:0,scale=in_range=full:out_range=tv,format=yuv420p[v]",
                         "-map", "[v]", "-an", "-frames:v", str(frames), "-color_range", "tv",
-                        "-c:v", "libx264", *LEAN, "-preset", "veryfast", f"part{i}.mp4"],
+                        "-c:v", "libx264", *LEAN_X264, "-preset", "veryfast", f"part{i}.mp4"],
                        cwd=directory, check=True, timeout=300)
         parts.append(f"file part{i}.mp4")
     (directory / "parts").write_text("\n".join(parts))

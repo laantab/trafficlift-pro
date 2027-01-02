@@ -238,7 +238,7 @@ DAY_WE_MET_EDITION = {
     "feature": "Type two names and the date you met, and see your love story as a vintage front page",
     "prompt": "", "offer": "", "affiliate": False,
 }
-DAY_WE_MET_PICTURES = [ASSETS / name for name in ("met-headline.jpg", "met-page.jpg", "met-story.jpg", "met-headline.jpg")]
+DAY_WE_MET_PICTURES = [ASSETS / name for name in ("met-couple-photo.jpg", "met-page-real-photo.jpg", "met-story-real-photo.jpg", "met-headline-real-photo.jpg")]
 
 
 def pacific_today():
@@ -421,22 +421,6 @@ def posts(product, lines):
     }
 
 
-# The live site has 512 MB in all. These settings cut the video encoder's memory by about 40 percent
-# at the same picture quality, so a render does not run the site out of memory and restart it.
-LEAN = ("-threads", "1", "-x264-params", "rc-lookahead=5:sync-lookahead=0:ref=1:bframes=0")
-
-
-def free_memory():
-    """Hand memory Python has finished with back to the system before an encoder starts. Never raises."""
-    import ctypes
-    import gc
-    gc.collect()
-    try:
-        ctypes.CDLL("libc.so.6").malloc_trim(0)
-    except (OSError, AttributeError):
-        pass            # Windows and Mac have no such call
-
-
 def repair_muxed_narration(directory, rate, seconds):
     """Keep AAC reconstruction peaks below the clipping gate without another render.
 
@@ -513,6 +497,15 @@ def render_campaign(directory, product, images, lines):
         header = textwrap.fill(product["name"], 30)
         draw.multiline_text((517, 200), header, font=font, fill="#24433b", anchor="mm", align="center")
         draw_site(draw, fontfile, 517, 318, big=(i == len(lines) - 1))
+        if product.get("photo_first") == "couples":
+            draw.text((517, 108), "STOCK PHOTO • FICTIONAL SAMPLE",
+                      font=ImageFont.truetype(fontfile, 32), fill="#24433b", anchor="mm")
+            if i == 3:
+                draw.text((517, 1125), "Preview free • $3.99 to print",
+                          font=ImageFont.truetype(fontfile, 42), fill="#24433b", anchor="mm")
+        elif product.get("photo_first") == "approved" and i == 0:
+            draw.text((517, 108), "ILLUSTRATIVE PHOTO",
+                      font=ImageFont.truetype(fontfile, 32), fill="#24433b", anchor="mm")
         canvas.paste(art, editor.art_corner(art))
         caption = textwrap.fill(line, 32, break_long_words=True)
         while True:
@@ -533,9 +526,11 @@ def render_campaign(directory, product, images, lines):
     check_narration_audio(directory/"voice.wav")
     seconds = len(audio)/rate
     def encode():
-        free_memory()
+        # Same small encoder settings as the stock videos: the site and ffmpeg share 512 MB.
+        from backend.stock_video import LEAN_X264, release_memory
+        release_memory()
         subprocess.run(["ffmpeg","-v","error","-y","-f","concat","-safe","0","-i","frames","-i","voice.wav",
-                        "-vf","fps=25,scale=in_range=full:out_range=tv,format=yuv420p","-t",str(seconds),"-color_range","tv","-pix_fmt","yuv420p","-c:v","libx264",*LEAN,"-preset","veryfast",
+                        "-vf","fps=25,scale=in_range=full:out_range=tv,format=yuv420p","-t",str(seconds),"-color_range","tv","-pix_fmt","yuv420p","-c:v","libx264",*LEAN_X264,"-preset","veryfast",
                         "-c:a","aac","-aac_pns","0","-b:a","192k","-movflags","+faststart","video.mp4"], cwd=directory, check=True, timeout=300)
         repair_muxed_narration(directory, rate, seconds)
     def inspect():
