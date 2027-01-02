@@ -110,3 +110,19 @@ def test_a_missed_tip_gets_one_more_turn_and_an_older_failure_does_not_stop_it(s
     growth_api.make_todays_video()
     growth_api.make_second_video(datetime.datetime(2026, 12, 29, 16, 5, tzinfo=ZONE))
     assert made == [43, 44]
+
+
+def test_a_first_tip_cut_off_by_a_restart_gets_one_more_try(site, monkeypatch):
+    made = []
+
+    def start(day, job, lines=None):
+        made.append(day)
+        with closing(growth_api.database()) as db, db:
+            db.execute("INSERT INTO videos VALUES (?,?,'failed','[]','2026-12-29T08:01')", (job, day))
+    monkeypatch.setattr(growth_api, "start_stock", start)
+    monkeypatch.setattr(growth_api, "today", lambda: datetime.date(2026, 12, 29))
+    with closing(growth_youtube.database()) as db, db:
+        db.execute("INSERT INTO assignments VALUES ('2026-12-29',43,'test')")
+    for _ in range(4):
+        growth_api.make_todays_video()
+    assert made == [43, 43]

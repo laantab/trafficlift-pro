@@ -526,8 +526,11 @@ def render_campaign(directory, product, images, lines):
     check_narration_audio(directory/"voice.wav")
     seconds = len(audio)/rate
     def encode():
+        # Same small encoder settings as the stock videos: the site and ffmpeg share 512 MB.
+        from backend.stock_video import LEAN_X264, release_memory
+        release_memory()
         subprocess.run(["ffmpeg","-v","error","-y","-f","concat","-safe","0","-i","frames","-i","voice.wav",
-                        "-vf","fps=25,scale=in_range=full:out_range=tv,format=yuv420p","-t",str(seconds),"-color_range","tv","-pix_fmt","yuv420p","-c:v","libx264","-threads","2","-preset","veryfast",
+                        "-vf","fps=25,scale=in_range=full:out_range=tv,format=yuv420p","-t",str(seconds),"-color_range","tv","-pix_fmt","yuv420p","-c:v","libx264",*LEAN_X264,"-preset","veryfast",
                         "-c:a","aac","-aac_pns","0","-b:a","192k","-movflags","+faststart","video.mp4"], cwd=directory, check=True, timeout=300)
         repair_muxed_narration(directory, rate, seconds)
     def inspect():
