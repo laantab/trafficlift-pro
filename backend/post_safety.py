@@ -50,7 +50,7 @@ def send(platform, account, path, operation, action, history=()):
     media = digest(path)
     historical = []
     if platform == 'pinterest':
-        history = list(history) + pinterest_history(operation)
+        history = list(history) + pinterest_history()
     for old_path, old_operation in history:
         if Path(old_path).is_file():
             historical.append((digest(old_path), old_operation))
@@ -71,7 +71,7 @@ def send(platform, account, path, operation, action, history=()):
     return result
 
 
-def pinterest_history(operation):
+def pinterest_history():
     """Bridge old direct/Buffer history without decrypting credentials or making requests."""
     root = storage() / 'campaigns'
     found = []
@@ -91,8 +91,7 @@ def pinterest_history(operation):
                 else:
                     old_operation = 'buffer:' + row['source'] + ':' + row['identifier']
                     media = row['video_path']
-                if old_operation != operation:
-                    found.append((media, old_operation))
+                found.append((media, old_operation))
     return found
 
 

@@ -91,6 +91,19 @@ def test_legacy_buffer_pin_blocks_direct_path(media):
         safety.send('pinterest','owner',media,'pinterest:new',lambda: pytest.fail('legacy cross-route duplicate'))
 
 
+def test_legacy_direct_pin_blocks_same_operation(media, monkeypatch):
+    folder = campaign_api.root() / 'legacy'
+    folder.mkdir()
+    (folder / 'video.mp4').write_bytes(media.read_bytes())
+    with pins.database() as db:
+        db.execute("INSERT INTO pins(campaign, board, state, pin) "
+                   "VALUES('legacy', 'old-board', 'published', '999')")
+
+    monkeypatch.setattr(pins, '_publish_once', lambda row: pytest.fail('legacy duplicate sent'))
+    with pytest.raises(safety.DuplicatePost):
+        pins.publish({'campaign': 'legacy', 'board': 'old-board'})
+
+
 def test_status_is_owner_only_and_does_not_claim_public(media, monkeypatch):
     monkeypatch.setenv('TRAFFICLIFT_HOSTED_VIDEO','1')
     secret = 'owner-test-secret-' + 'x' * 40
