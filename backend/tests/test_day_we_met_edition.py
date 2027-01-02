@@ -28,7 +28,10 @@ def site(tmp_path, monkeypatch):
         made.append((job, product, images, lines))
         campaign_api.render_lock.release()
     monkeypatch.setattr(campaign_api, "build", build)
-    # Stub only the campaign module’s thread factory, not global threading.Thread.\n    from types import SimpleNamespace\n    monkeypatch.setattr(campaign_api, "threading", SimpleNamespace(\n        Thread=lambda target, args, daemon: type("T", (), {"start": lambda s: target(*args)})()))
+    # Stub only the campaign module’s thread factory, not global threading.Thread.
+    from types import SimpleNamespace
+    monkeypatch.setattr(campaign_api, "threading", SimpleNamespace(
+        Thread=lambda target, args, daemon: type("T", (), {"start": lambda s: target(*args)})()))
     (campaign_api.root() / "paper").mkdir()
     Image.new("RGB", (900, 1100), "white").save(campaign_api.root() / "paper" / "0.jpg")
     with closing(campaign_api.database()) as db, db:
