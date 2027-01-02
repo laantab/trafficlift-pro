@@ -103,6 +103,8 @@ jobs:
           command -v ffprobe
           ffmpeg -version | head -n 1
           ffprobe -version | head -n 1
+      - name: Verify approved-photo ordering, seasonal buyer links and actual MP4 review offline
+        run: python -m pytest backend/tests/test_day_we_met_edition.py -q
       - name: Run Find Winner regression suite
         run: |
           mkdir -p video

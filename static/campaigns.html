@@ -5,6 +5,14 @@
 </style><main><header><a href="/">TrafficLift Pro</a> · <a href="/analytics">Ad Analytics</a> · <a href="/growth">TikTok 30-Day Plan</a> · <a href="/textout"><b>Text Out</b></a></header><h1>Owner Studio</h1>
 <form id="unlock" hidden><label>Owner access code<input id="code" type="password" autocomplete="current-password" required></label><label><input type="checkbox" id="remember" checked> Remember this personal device for 90 days</label><button>Enter Owner Studio</button></form>
 <section id="studio" hidden><label>Saved product<select id="products"></select></label><button id="create">Create Campaign</button>
+<details id="realPhotoPanel"><summary>Real Photo First (optional)</summary>
+<p>Choose a saved product above, then add a real, relevant lifestyle photo. Future ads open on that photo, reveal the actual saved product artwork, show a detail, and finish with the product and its link. Only use a photo you own or have permission to use. It is labeled illustrative, not a customer endorsement.</p>
+<form id="realPhotoForm">
+<label>Real lifestyle photo<input id="realPhotoFile" type="file" accept="image/*" required></label>
+<label>Source and permission (photographer, source URL or owner; include the applicable license)<input name="source" required minlength="3" maxlength="500"></label>
+<label>Permission<select name="permission"><option value="owned">My photo / permission from owner</option><option value="licensed">Licensed for commercial use</option></select></label>
+<label><input name="approved" type="checkbox" required> I confirm this photo is relevant, cleared for commercial advertising, and does not imply a false product demonstration or endorsement.</label>
+<button>Save approved photo</button><p id="realPhotoStatus" role="status"></p></form></details>
 <details id="storyPanel"><summary>Create a Story Reel</summary>
 <label>Situation<select id="storyPick"><option value="">Write a situation</option></select></label>
 <form id="storyForm"><label>Spoken opening<input name="hook" minlength="4" maxlength="100" required></label>
@@ -324,6 +332,15 @@ el('create').onclick=()=>createReview(null);
 el('storyForm').onsubmit=e=>{e.preventDefault();createReview(Object.fromEntries(new FormData(e.target)))};
 
 async function imageData(file){const bitmap=await createImageBitmap(file);const scale=Math.min(1,1400/Math.max(bitmap.width,bitmap.height));const c=document.createElement('canvas');c.width=Math.round(bitmap.width*scale);c.height=Math.round(bitmap.height*scale);c.getContext('2d').drawImage(bitmap,0,0,c.width,c.height);bitmap.close();return c.toDataURL('image/jpeg',.85).split(',')[1]}
+el('realPhotoForm').onsubmit=async e=>{
+ e.preventDefault();const form=e.target,button=form.querySelector('button'),key=el('products').value;
+ if(!key||key==='holiday'){el('realPhotoStatus').textContent='Choose a saved product first.';return}
+ button.disabled=true;try{
+  const file=el('realPhotoFile').files[0];
+  await post('/api/v1/campaign-products/'+encodeURIComponent(key)+'/real-photo',{image:await imageData(file),source:form.elements.source.value,permission:form.elements.permission.value,approved:form.elements.approved.checked});
+  form.reset();el('realPhotoStatus').textContent='Photo saved. Future product ads will use it first. No posts were sent.';
+ }catch(error){el('realPhotoStatus').textContent=error.message}finally{button.disabled=false}
+};
 el('save').onsubmit=async e=>{e.preventDefault();const form=e.target;const button=form.querySelector('button');button.disabled=true;try{const data=Object.fromEntries(new FormData(form));data.affiliate=form.elements.affiliate.checked;data.images=[];for(const id of ['cover','inside','second']){const file=el(id).files[0];if(file)data.images.push(await imageData(file))}const pdf=el('pdf').files[0];if(pdf){if(pdf.size>37000000)throw Error('Use an interior PDF under 37 MB.');data.interior_pdf=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result.split(',')[1]);reader.onerror=reject;reader.readAsDataURL(pdf)})}const saved=await post('/api/v1/campaign-products',data);await refresh();el('products').value=saved.id;form.reset();form.closest('details').open=false;el('message').textContent='Saved. Your product is ready for a campaign.'}catch(error){report(error)}finally{button.disabled=false}};
 async function enter(){
  // Renew the short owner session at entry, even when a previous one still works.

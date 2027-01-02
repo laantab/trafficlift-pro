@@ -238,7 +238,7 @@ DAY_WE_MET_EDITION = {
     "feature": "Type two names and the date you met, and see your love story as a vintage front page",
     "prompt": "", "offer": "", "affiliate": False,
 }
-DAY_WE_MET_PICTURES = [ASSETS / name for name in ("met-headline.jpg", "met-page.jpg", "met-story.jpg", "met-headline.jpg")]
+DAY_WE_MET_PICTURES = [ASSETS / name for name in ("met-couple-photo.jpg", "met-page-real-photo.jpg", "met-story-real-photo.jpg", "met-headline-real-photo.jpg")]
 
 
 def pacific_today():
@@ -497,6 +497,15 @@ def render_campaign(directory, product, images, lines):
         header = textwrap.fill(product["name"], 30)
         draw.multiline_text((517, 200), header, font=font, fill="#24433b", anchor="mm", align="center")
         draw_site(draw, fontfile, 517, 318, big=(i == len(lines) - 1))
+        if product.get("photo_first") == "couples":
+            draw.text((517, 108), "STOCK PHOTO • FICTIONAL SAMPLE",
+                      font=ImageFont.truetype(fontfile, 32), fill="#24433b", anchor="mm")
+            if i == 3:
+                draw.text((517, 1125), "Preview free • $3.99 to print",
+                          font=ImageFont.truetype(fontfile, 42), fill="#24433b", anchor="mm")
+        elif product.get("photo_first") == "approved" and i == 0:
+            draw.text((517, 108), "ILLUSTRATIVE PHOTO",
+                      font=ImageFont.truetype(fontfile, 32), fill="#24433b", anchor="mm")
         canvas.paste(art, editor.art_corner(art))
         caption = textwrap.fill(line, 32, break_long_words=True)
         while True:
